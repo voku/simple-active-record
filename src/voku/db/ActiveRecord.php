@@ -372,7 +372,7 @@ abstract class ActiveRecord extends Arrayy
         } elseif (\is_callable([$this->db, $name])) {
             return \call_user_func_array([$this->db, $name], $args);
         } else {
-            throw new ActiveRecordException("Method ${name} not exist.");
+            throw new ActiveRecordException("Method {$name} not exist.");
         }
 
         return $this;
@@ -727,7 +727,7 @@ abstract class ActiveRecord extends Arrayy
     {
         $obj = $this->fetchByIdIfExists($id);
         if ($obj === null) {
-            throw new FetchingException("No row with primary key '${id}' in table '{$this->table}'.");
+            throw new FetchingException("No row with primary key '{$id}' in table '{$this->table}'.");
         }
 
         return $obj;
@@ -798,7 +798,7 @@ abstract class ActiveRecord extends Arrayy
             $ids = $this->hashids->decode($hashId);
             $id = $ids[0];
 
-            throw new FetchingException("No row with primary key '${id}' in table '{$this->table}'.");
+            throw new FetchingException("No row with primary key '{$id}' in table '{$this->table}'.");
         }
 
         return $obj;
@@ -1762,7 +1762,7 @@ abstract class ActiveRecord extends Arrayy
                 $obj->{$backref} = $this;
             }
         } else {
-            throw new ActiveRecordException("Relation ${name} not found.");
+            throw new ActiveRecordException("Relation {$name} not found.");
         }
 
         return $this->relations[$name];
