@@ -296,9 +296,8 @@ abstract class ActiveRecord extends Arrayy
             unset($this->array[$var]);
         }
 
-        if (isset($this->dirty[$var])) {
-            unset($this->dirty[$var]);
-        }
+        // also a dirty "null"
+        unset($this->dirty[$var]);
     }
 
     /**
@@ -311,10 +310,6 @@ abstract class ActiveRecord extends Arrayy
      */
     public function __set($var, $val)
     {
-        if (!$this->db instanceof DB) {
-            $this->db = DB::getInstance();
-        }
-
         if (
             \array_key_exists($var, $this->sqlExpressions)
             ||
@@ -332,7 +327,7 @@ abstract class ActiveRecord extends Arrayy
             $this->set($var, $val);
 
             if ($this->new_data_are_dirty === true) {
-                $this->dirty[$var] = $this->db->escape($val);
+                $this->dirty[$var] = $val;
             }
         }
     }
@@ -363,7 +358,7 @@ abstract class ActiveRecord extends Arrayy
             $this->addCondition(
                 $args[0],
                 self::$operators[$nameTmp],
-                isset($args[1]) ? $this->db->escape($args[1]) : null,
+                $args[1] ?? null,
                 \is_string(\end($args)) && \strtolower(\end($args)) === 'or' ? 'OR' : 'AND'
             );
         } elseif (\array_key_exists($nameTmp, $this->sqlParts)) {
@@ -376,7 +371,7 @@ abstract class ActiveRecord extends Arrayy
         } elseif (\is_callable([$this->db, $name])) {
             return \call_user_func_array([$this->db, $name], $args);
         } else {
-            throw new ActiveRecordException("Method ${name} not exist.");
+            throw new ActiveRecordException("Method {$name} not exist.");
         }
 
         return $this;
@@ -409,8 +404,8 @@ abstract class ActiveRecord extends Arrayy
             return $this->getRelation($var);
         }
 
-        /** @noinspection NullCoalescingOperatorCanBeUsedInspection */
-        if (isset($this->dirty[$var])) {
+        // also a dirty "null"
+        if (\array_key_exists($var, $this->dirty)) {
             return $this->dirty[$var];
         }
 
@@ -604,16 +599,12 @@ abstract class ActiveRecord extends Arrayy
      */
     public function setPrimaryKey($primaryKey, bool $dirty = true): self
     {
-        if (!$this->db instanceof DB) {
-            $this->db = DB::getInstance();
-        }
-
         if (\property_exists($this, $this->primaryKeyName)) {
             $this->{$this->primaryKeyName} = $primaryKey;
         }
 
         if ($dirty === true) {
-            $this->dirty[$this->primaryKeyName] = $this->db->escape($primaryKey);
+            $this->dirty[$this->primaryKeyName] = $primaryKey;
         } else {
             $this->array[$this->primaryKeyName] = $primaryKey;
         }
@@ -735,7 +726,7 @@ abstract class ActiveRecord extends Arrayy
     {
         $obj = $this->fetchByIdIfExists($id);
         if ($obj === null) {
-            throw new FetchingException("No row with primary key '${id}' in table '{$this->table}'.");
+            throw new FetchingException("No row with primary key '{$id}' in table '{$this->table}'.");
         }
 
         return $obj;
@@ -806,7 +797,7 @@ abstract class ActiveRecord extends Arrayy
             $ids = $this->hashids->decode($hashId);
             $id = $ids[0];
 
-            throw new FetchingException("No row with primary key '${id}' in table '{$this->table}'.");
+            throw new FetchingException("No row with primary key '{$id}' in table '{$this->table}'.");
         }
 
         return $obj;
@@ -1058,7 +1049,12 @@ abstract class ActiveRecord extends Arrayy
         string $name = self::SQL_WHERE
     ): self {
         $field = '`' . $field . '`';
-        $value = $this->_filterParam($value);
+        if ($value === null && $name === self::SQL_SET) {
+            // "SET `field` = NULL"
+            $value = 'NULL';
+        } else {
+            $value = $this->_filterParam($value);
+        }
 
         if (\is_array($value)) {
             if (\strtolower($operator) === 'between') {
@@ -1765,7 +1761,7 @@ abstract class ActiveRecord extends Arrayy
                 $obj->{$backref} = $this;
             }
         } else {
-            throw new ActiveRecordException("Relation ${name} not found.");
+            throw new ActiveRecordException("Relation {$name} not found.");
         }
 
         return $this->relations[$name];
@@ -1803,7 +1799,14 @@ abstract class ActiveRecord extends Arrayy
             foreach ($value as $key => $val) {
                 $this->params[$value[$key] = self::PREFIX . ++self::$count] = $val;
             }
-        } elseif (\is_string($value)) {
+        } elseif (
+            \is_string($value)
+            ||
+            \is_bool($value)
+            ||
+            \is_object($value)
+        ) {
+            // the value is escaped only once: by DB::secure() when the query is executed
             $this->params[$ph = self::PREFIX . ++self::$count] = $value;
             $value = $ph;
         }

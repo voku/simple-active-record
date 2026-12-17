@@ -411,6 +411,8 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
         static::assertNotSame($userCopy, $user);
         static::assertNotSame($user->id, $userCopy->id);
         static::assertNotSame($user->getPrimaryKey(), $userCopy->getPrimaryKey());
+        // the copy is inserted with a new auto-increment id
+        static::assertGreaterThan($user->id, $userCopy->id);
         static::assertSame($user->name, $userCopy->name);
     }
 
@@ -652,6 +654,106 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
         static::assertGreaterThan(0, $user->id);
         $user->reset()->isNotNull('id')->between('id', [0, 2])->fetch();
         static::assertGreaterThan(0, $user->id);
+    }
+
+    /**
+     * @depends testInit
+     */
+    public function testQuotesAndBackslashesRoundTrip()
+    {
+        $name = 'O\'Reilly "quote" back\\slash';
+
+        $user = new FoobarUser();
+        $user->name = $name;
+        $user->password = 'x"y';
+
+        // the dirty data are not escaped
+        static::assertSame($name, $user->name);
+        static::assertSame(['name' => $name, 'password' => 'x"y'], $user->getDirty());
+
+        $id = $user->insert();
+        static::assertGreaterThan(0, $id);
+
+        // insert: stored as it was set
+        $row = $this->db->select('user', ['id' => $id])->fetchArray();
+        static::assertSame($name, $row['name']);
+        static::assertSame('x"y', $row['password']);
+
+        $userFetched = (new FoobarUser())->fetch($id);
+        static::assertSame($name, $userFetched->name);
+
+        // where: "eq" and "in" find the stored value
+        static::assertSame($id, (new FoobarUser())->eq('name', $name)->fetch()->id);
+        static::assertSame($id, (new FoobarUser())->in('name', [$name, 'foo"bar'])->fetch()->id);
+
+        // update: stored as it was set
+        $nameUpdated = 'updated "quote" \\\\ back\\slash';
+        $userFetched->name = $nameUpdated;
+        static::assertSame(1, $userFetched->update());
+        static::assertSame($nameUpdated, (new FoobarUser())->fetch($id)->name);
+
+        // primary key: set via "setPrimaryKey()"
+        $user = new FoobarUser();
+        $user->setPrimaryKey($id + 1000);
+        $user->name = $name;
+        $user->password = 'x"y';
+        static::assertSame($id + 1000, $user->insert());
+        static::assertSame($name, (new FoobarUser())->fetch($id + 1000)->name);
+    }
+
+    /**
+     * @depends testInit
+     */
+    public function testNullBoolAndDateTimeValues()
+    {
+        // a model without "@property" types
+        $newUser = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'user';
+
+                public $primaryKeyName = 'id';
+            };
+        };
+
+        $user = $newUser();
+        $user->name = new \DateTime('2020-01-02 03:04:05');
+        $user->password = null;
+        $id = $user->insert();
+        static::assertGreaterThan(0, $id);
+
+        $row = $this->db->select('user', ['id' => $id])->fetchArray();
+        static::assertSame('2020-01-02 03:04:05', $row['name']);
+        static::assertNull($row['password']);
+
+        $user = $newUser()->fetch($id);
+        $user->name = null;
+        $user->password = true;
+        static::assertSame(1, $user->update());
+
+        $row = $this->db->select('user', ['id' => $id])->fetchArray();
+        static::assertNull($row['name']);
+        static::assertSame('1', $row['password']);
+
+        $user = $newUser()->fetch($id);
+        $user->password = false;
+        static::assertSame(1, $user->update());
+
+        $row = $this->db->select('user', ['id' => $id])->fetchArray();
+        static::assertSame('0', $row['password']);
+
+        // a dirty "null" is returned and can be unset
+        $user = $newUser()->fetch($id);
+        $user->password = null;
+        static::assertNull($user->password);
+        unset($user->password);
+        static::assertSame([], $user->getDirty());
+
+        $user->setPrimaryKey(null);
+        static::assertNull($user->id);
+        static::assertNull($user->getPrimaryKey());
+        static::assertSame(['id' => null], $user->getDirty());
+        unset($user->id);
+        static::assertSame([], $user->getDirty());
     }
 
     /**

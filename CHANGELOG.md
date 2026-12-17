@@ -1,6 +1,15 @@
 Changelog
 =========
 
+1.8.1 (unreleased)
+------------------
+- fix double escaping (since 1.8.0): values set on a record (`$record->field = ...`, `setPrimaryKey()`)
+  and condition values (`eq()`, `in()`, `like()`, ...) were escaped with `DB::escape()` and then escaped
+  again as bound parameters, so e.g. `"` was stored as `\"` and conditions did not match
+- fix `null` values: they are written as SQL `NULL` instead of the string `'NULL'` (this also fixes `copy()`)
+- bool and `DateTime` values are still converted by `DB::secure()`, now only once, when the query runs
+- fix PHP 8.2+ deprecation notices: replace `"${var}"` string interpolation with `"{$var}"`
+
 1.8.0 (2020-04-11)
 ------------------
 - add new "whereEscape()" method
