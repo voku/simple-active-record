@@ -311,10 +311,6 @@ abstract class ActiveRecord extends Arrayy
      */
     public function __set($var, $val)
     {
-        if (!$this->db instanceof DB) {
-            $this->db = DB::getInstance();
-        }
-
         if (
             \array_key_exists($var, $this->sqlExpressions)
             ||
@@ -332,7 +328,7 @@ abstract class ActiveRecord extends Arrayy
             $this->set($var, $val);
 
             if ($this->new_data_are_dirty === true) {
-                $this->dirty[$var] = $this->db->escape($val);
+                $this->dirty[$var] = $val;
             }
         }
     }
@@ -363,7 +359,7 @@ abstract class ActiveRecord extends Arrayy
             $this->addCondition(
                 $args[0],
                 self::$operators[$nameTmp],
-                isset($args[1]) ? $this->db->escape($args[1]) : null,
+                $args[1] ?? null,
                 \is_string(\end($args)) && \strtolower(\end($args)) === 'or' ? 'OR' : 'AND'
             );
         } elseif (\array_key_exists($nameTmp, $this->sqlParts)) {
@@ -604,16 +600,12 @@ abstract class ActiveRecord extends Arrayy
      */
     public function setPrimaryKey($primaryKey, bool $dirty = true): self
     {
-        if (!$this->db instanceof DB) {
-            $this->db = DB::getInstance();
-        }
-
         if (\property_exists($this, $this->primaryKeyName)) {
             $this->{$this->primaryKeyName} = $primaryKey;
         }
 
         if ($dirty === true) {
-            $this->dirty[$this->primaryKeyName] = $this->db->escape($primaryKey);
+            $this->dirty[$this->primaryKeyName] = $primaryKey;
         } else {
             $this->array[$this->primaryKeyName] = $primaryKey;
         }
@@ -1058,7 +1050,12 @@ abstract class ActiveRecord extends Arrayy
         string $name = self::SQL_WHERE
     ): self {
         $field = '`' . $field . '`';
-        $value = $this->_filterParam($value);
+        if ($value === null && $name === self::SQL_SET) {
+            // "SET `field` = NULL"
+            $value = 'NULL';
+        } else {
+            $value = $this->_filterParam($value);
+        }
 
         if (\is_array($value)) {
             if (\strtolower($operator) === 'between') {
@@ -1803,7 +1800,14 @@ abstract class ActiveRecord extends Arrayy
             foreach ($value as $key => $val) {
                 $this->params[$value[$key] = self::PREFIX . ++self::$count] = $val;
             }
-        } elseif (\is_string($value)) {
+        } elseif (
+            \is_string($value)
+            ||
+            \is_bool($value)
+            ||
+            \is_object($value)
+        ) {
+            // the value is escaped only once: by DB::secure() when the query is executed
             $this->params[$ph = self::PREFIX . ++self::$count] = $value;
             $value = $ph;
         }
