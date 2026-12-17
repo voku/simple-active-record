@@ -740,6 +740,20 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
 
         $row = $this->db->select('user', ['id' => $id])->fetchArray();
         static::assertSame('0', $row['password']);
+
+        // a dirty "null" is returned and can be unset
+        $user = $newUser()->fetch($id);
+        $user->password = null;
+        static::assertNull($user->password);
+        unset($user->password);
+        static::assertSame([], $user->getDirty());
+
+        $user->setPrimaryKey(null);
+        static::assertNull($user->id);
+        static::assertNull($user->getPrimaryKey());
+        static::assertSame(['id' => null], $user->getDirty());
+        unset($user->id);
+        static::assertSame([], $user->getDirty());
     }
 
     /**

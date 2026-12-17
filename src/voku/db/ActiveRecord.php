@@ -296,9 +296,8 @@ abstract class ActiveRecord extends Arrayy
             unset($this->array[$var]);
         }
 
-        if (isset($this->dirty[$var])) {
-            unset($this->dirty[$var]);
-        }
+        // also a dirty "null"
+        unset($this->dirty[$var]);
     }
 
     /**
@@ -405,8 +404,8 @@ abstract class ActiveRecord extends Arrayy
             return $this->getRelation($var);
         }
 
-        /** @noinspection NullCoalescingOperatorCanBeUsedInspection */
-        if (isset($this->dirty[$var])) {
+        // also a dirty "null"
+        if (\array_key_exists($var, $this->dirty)) {
             return $this->dirty[$var];
         }
 
