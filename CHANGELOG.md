@@ -1,7 +1,7 @@
 Changelog
 =========
 
-1.8.1 (unreleased)
+1.8.1 (2026-12-17)
 ------------------
 - fix double escaping (since 1.8.0): values set on a record (`$record->field = ...`, `setPrimaryKey()`)
   and condition values (`eq()`, `in()`, `like()`, ...) were escaped with `DB::escape()` and then escaped
