@@ -1,8 +1,8 @@
 Changelog
 =========
 
-Unreleased
-----------
+1.8.2 (2026-12-18)
+------------------
 - allow "hashids/hashids" `~5.0` (PHP >= 8.1)
 - fix `fetchByHashIdIfExists()` with an int: hashids/hashids 5 only decodes a string, so it threw a `TypeError`
   instead of returning `null`
