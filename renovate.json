@@ -5,11 +5,11 @@
     ],
     "packageRules": [
         {
-            "description": "Stay on PHPUnit 7 or lower: newer PHPUnit majors need a newer PHP than this package supports (PHP >= 7.0) and changes to the tests; raise this cap when the tests are upgraded",
+            "description": "Stay on PHPUnit 9 or lower: newer PHPUnit majors need a newer PHP than this package supports (PHP >= 7.0) and changes to the tests; raise this cap when the tests are upgraded",
             "matchPackageNames": [
                 "phpunit/phpunit"
             ],
-            "allowedVersions": "<8"
+            "allowedVersions": "<10"
         }
     ]
 }

@@ -1,6 +1,13 @@
 Changelog
 =========
 
+Unreleased
+----------
+- allow "hashids/hashids" `~5.0` (PHP >= 8.1)
+- fix `fetchByHashIdIfExists()` with an int: hashids/hashids 5 only decodes a string, so it threw a `TypeError`
+  instead of returning `null`
+- CI: run the tests on GitHub Actions with PHP 8.0 - 8.5 and MySQL, instead of Travis CI; allow PHPUnit 9
+
 1.8.1 (2026-12-17)
 ------------------
 - fix double escaping (since 1.8.0): values set on a record (`$record->field = ...`, `setPrimaryKey()`)
