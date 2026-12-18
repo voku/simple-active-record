@@ -804,13 +804,14 @@ abstract class ActiveRecord extends Arrayy
     }
 
     /**
-     * @param string $hashId
+     * @param int|string $hashId
      *
      * @return static|null
      */
     public function fetchByHashIdIfExists($hashId)
     {
-        $ids = $this->hashids->decode($hashId);
+        // hashids/hashids 5 only accepts a string; an int can never be a valid hash id anyway.
+        $ids = $this->hashids->decode((string) $hashId);
         $id = $ids[0] ?? null;
 
         if ($id === null) {

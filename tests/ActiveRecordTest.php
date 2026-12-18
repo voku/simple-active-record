@@ -23,7 +23,7 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
      */
     private $db;
 
-    protected function setUp()
+    protected function setUp(): void
     {
         parent::setUp();
 
