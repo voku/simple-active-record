@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         # voku/simple-mysqli 8.4 (voku/simple-cache ~6.0) requires PHP >= 8.0, so PHP 7 cannot install the current stack.
-        # PHP 8.0 - 8.2 resolve hashids/hashids 4, PHP 8.3+ resolve hashids/hashids 5.
+        # PHP 8.0 resolves hashids/hashids 4, PHP 8.1+ resolve hashids/hashids 5.
         php:
           - '8.0'
           - '8.1'

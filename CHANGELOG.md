@@ -3,7 +3,7 @@ Changelog
 
 Unreleased
 ----------
-- allow "hashids/hashids" `~5.0` (PHP >= 8.3)
+- allow "hashids/hashids" `~5.0` (PHP >= 8.1)
 - fix `fetchByHashIdIfExists()` with an int: hashids/hashids 5 only decodes a string, so it threw a `TypeError`
   instead of returning `null`
 - CI: run the tests on GitHub Actions with PHP 8.0 - 8.5 and MySQL, instead of Travis CI; allow PHPUnit 9
