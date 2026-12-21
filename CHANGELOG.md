@@ -17,6 +17,14 @@ Unreleased
   their value was used as SQL, now it is the value of the field. Use the methods to change the query:
   `$user->limit(5)` instead of `$user->limit = 'LIMIT 5'`, and `unset($user->where)` (only this part) or `reset()`
   (the complete query) instead of `$user->where = null`
+- fix `update()` for records from `fetchAll()`, `fetchByIds()`, `fetchByQuery()`, ...: it wrote all fields, so it also
+  overwrote changes that were made by somebody else in the meantime. Now only the changed fields are written, as after
+  `fetch()`: `getDirty()` is empty and `update()` returns `true` if nothing was changed. `insert()` still writes all
+  fields of these records, e.g. into another table
+- fix `copy()`: only the changed fields were inserted, so e.g. `$user->fetch(1)->copy()` added an empty row. Now a copy
+  has all fields, also with `copy(false)`
+- fix default values that a model sets as property in `init()` (`$this->status = 'new'`): they replaced the value from
+  the database after `fetch()`, and the next `update()` wrote them. Now they are only used for new records
 - fix fetched columns that are named like a method (`count`, `sort`, `size`, `keys`, `table`, `where`, `delete`, `copy`,
   `execute`, ...): `fetch()`, `fetchAll()`, ... called this method with the value of the column, so the value was lost
   (e.g. `select('count(1) as count')`), or the record, the query or even the data in the database was changed.

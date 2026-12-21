@@ -988,7 +988,11 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
         $user->password = 'foo';
         $user = (new FoobarUser())->select('user.*, 1 as count')->eq('id', $user->insert())->fetchAll()[0];
         static::assertSame(1, $user->count);
-        static::assertSame(['id', 'name', 'password'], \array_keys($user->getDirty()));
+        $user->name = 'alias new';
+        static::assertSame(1, $user->update());
+        $copy = $user->copy();
+        static::assertTrue(\is_int($copy->id));
+        static::assertSame('alias new', (new FoobarUser())->fetch($copy->id)->name);
 
         $id = $user->id;
         $user = (new FoobarUser())->select('user.*, 1 as `table`')->eq('id', $id)->fetch();
@@ -1004,7 +1008,13 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
         class() extends \voku\db\ActiveRecord {
             protected $table = 'user';
         };
-        static::assertSame(['id' => $id, 'count' => 1], $user->select('id, 1 as count')->eq('id', $id)->fetchAll()[0]->getDirty());
+        static::assertSame(1, (clone $user)->select('id, 1 as count')->eq('id', $id)->fetch()->count);
+        try {
+            (clone $user)->select("id, 'foo' as count")->eq('id', $id)->fetch();
+            static::fail('"count" is an int');
+        } catch (\TypeError $e) {
+            static::assertStringContainsString('count', $e->getMessage());
+        }
 
         // ... and all other columns still need the type
         try {
@@ -1300,6 +1310,173 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
         static::assertSame([], $record->getDirty());
 
         $this->db->query('DROP TEMPORARY TABLE array_access');
+    }
+
+    /**
+     * A fetched record has no changes: neither via "fetchAll()" nor because of the default values from "init()".
+     */
+    public function testFetchedRecordIsNotDirty()
+    {
+        foreach (['not_dirty', 'not_dirty_archive'] as $table) {
+            $this->db->query(
+                'CREATE TEMPORARY TABLE ' . $table . ' (
+                    id INTEGER NOT NULL AUTO_INCREMENT,
+                    name TEXT,
+                    status TEXT,
+                    `sort` INTEGER,
+                    PRIMARY KEY (id)
+                );'
+            );
+        }
+        $rows = function (string $table = 'not_dirty'): array {
+            return \array_map('array_values', $this->db->query('SELECT * FROM ' . $table . ' ORDER BY id')->fetchAllArray());
+        };
+
+        $newRecord = static function (array $data = []) {
+            return new class($data) extends \voku\db\ActiveRecord {
+                protected $table = 'not_dirty';
+            };
+        };
+        $newRecordWithDefault = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                protected $table = 'not_dirty';
+
+                protected function init()
+                {
+                    $this->addRelation('contact', self::HAS_ONE, FoobarContact::class, 'user_id');
+                    $this->status = 'default';
+                }
+            };
+        };
+        $newRecordWithSomeTypes = static function () {
+            return new
+            /**
+             * @property int $id
+             */
+            class() extends \voku\db\ActiveRecord {
+                protected $checkPropertiesMismatch = false;
+
+                protected $table = 'not_dirty';
+            };
+        };
+        $ways = [
+            'fetch'                    => static function ($record) {
+                return $record->fetch(1);
+            },
+            'fetchById'                => static function ($record) {
+                return $record->fetchById(1);
+            },
+            'fetchOneByQuery'          => static function ($record) {
+                return $record->fetchOneByQuery('SELECT * FROM not_dirty WHERE id = 1');
+            },
+            'fetchAll'                 => static function ($record) {
+                return $record->fetchAll()[0];
+            },
+            'fetchByIdsPrimaryKeyAs..' => static function ($record) {
+                return $record->fetchByIdsPrimaryKeyAsArrayIndex([1])[1];
+            },
+            'fetchManyByQuery'         => static function ($record) {
+                return $record->fetchManyByQuery('SELECT * FROM not_dirty')[0];
+            },
+            // another record was loaded into the object before
+            'fetchAll + fetch'         => static function ($record) {
+                return $record->fetchAll()[1]->fetch(1);
+            },
+        ];
+
+        foreach ([$newRecord, $newRecordWithDefault, $newRecordWithSomeTypes] as $new) {
+            foreach ($ways as $way => $fetch) {
+                foreach (['not_dirty', 'not_dirty_archive'] as $table) {
+                    $this->db->query('TRUNCATE TABLE ' . $table);
+                }
+                $this->db->query("INSERT INTO not_dirty (name, status, `sort`) VALUES ('one', 'active', 5), ('two', 'old', 6)");
+
+                $record = $fetch($new());
+                static::assertSame('active', $record->status, $way);
+                static::assertSame([], $record->getDirty(), $way);
+
+                // only the changed field is written, not e.g. a field that was changed by somebody else in the meantime
+                $this->db->query("UPDATE not_dirty SET status = 'locked' WHERE id = 1");
+                static::assertTrue($record->update(), $way);
+                $record->name = 'new';
+                static::assertSame(['name' => 'new'], $record->getDirty(), $way);
+                static::assertSame(1, $record->update(), $way);
+                static::assertSame([[1, 'new', 'locked', 5], [2, 'two', 'old', 6]], $rows(), $way);
+
+                // a copy has all fields, but the original is not changed
+                $record = $fetch($new());
+                static::assertSame(3, $record->copy()->id, $way);
+                $record->name = 'copy';
+                $copy = $record->copy();
+                static::assertSame([4, 'copy'], [$copy->id, $copy->name], $way);
+                static::assertSame(['name' => 'copy'], $record->getDirty(), $way);
+                $record->setPrimaryKey(9);
+                $copy = $record->copy(false);
+                static::assertSame(9, $copy->id, $way);
+                $copy->status = 'changed';
+                static::assertSame(5, $copy->setPrimaryKey(null)->insert(), $way);
+                static::assertSame(
+                    [[1, 'new', 'locked', 5], [2, 'two', 'old', 6], [3, 'new', 'locked', 5], [4, 'copy', 'locked', 5], [5, 'copy', 'changed', 5]],
+                    $rows(),
+                    $way
+                );
+            }
+
+            // the records from "fetchAll()" can still be inserted into another table
+            foreach ($new()->fetchAll([1, 2, 3]) as $record) {
+                if ($record->id === 2) {
+                    $record->name = 'archived';
+                }
+                if ($record->id === 3) {
+                    unset($record->name);
+                }
+                static::assertSame($record->id, $record->setTable('not_dirty_archive')->insert());
+                static::assertTrue($record->insert());
+            }
+            static::assertSame([[1, 'new', 'locked', 5], [2, 'archived', 'old', 6], [3, null, 'locked', 5]], $rows('not_dirty_archive'));
+        }
+
+        // a default value is still written for a new record, also if there was nothing to fetch
+        $this->db->query('TRUNCATE TABLE not_dirty');
+        $record = $newRecordWithDefault();
+        static::assertFalse($record->fetch(1));
+        static::assertNull($record->fetchOneByQuery('SELECT * FROM not_dirty'));
+        static::assertSame(1, $record->insert());
+        static::assertSame([[1, null, 'default', null]], $rows());
+
+        // ... but not if only some fields are fetched
+        $this->db->query("UPDATE not_dirty SET status = 'active'");
+        $record = $newRecordWithDefault()->select('id')->fetch(1);
+        static::assertSame([], $record->getDirty());
+        static::assertSame([], $newRecordWithDefault()->select('id')->fetchAll()[0]->getDirty());
+
+        // a value that was changed before "fetch()" is not a default value, also if it is the same
+        foreach (['default', 'foo'] as $value) {
+            $this->db->query("UPDATE not_dirty SET status = 'active'");
+            $record = $newRecordWithDefault();
+            $record->status = $value;
+            $record->fetch(1);
+            static::assertSame(['status' => $value], $record->getDirty());
+            static::assertSame(1, $record->update());
+            static::assertSame([[1, null, $value, null]], $rows());
+        }
+
+        // a copy of a record that was not fetched, and without a relation
+        static::assertSame(2, $newRecord(['name' => 'constructor'])->copy()->id);
+        $record = $newRecordWithDefault();
+        $record->name = 'insert';
+        static::assertSame(3, $record->insert());
+        $record['contact'] = new FoobarContact();
+        $record->set('where', new \voku\db\ActiveRecordExpressions());
+        static::assertSame(4, $record->copy()->id);
+        static::assertSame(
+            [[1, null, 'foo', null], [2, 'constructor', null, null], [3, 'insert', 'default', null], [4, 'insert', 'default', null]],
+            $rows()
+        );
+
+        foreach (['not_dirty', 'not_dirty_archive'] as $table) {
+            $this->db->query('DROP TEMPORARY TABLE ' . $table);
+        }
     }
 
     /**

@@ -146,6 +146,21 @@ abstract class ActiveRecord extends Arrayy
     private $init_is_running = false;
 
     /**
+     * Default values that were set as property in "init()" and are not changed since then: "insert()" writes them,
+     * but a fetched record has its own values.
+     *
+     * @var array
+     */
+    private $default_fields = [];
+
+    /**
+     * Fields of a record from e.g. "fetchAll()": "insert()" writes also the unchanged fields, e.g. into another table.
+     *
+     * @var array
+     */
+    private $fetched_fields = [];
+
+    /**
      * Stored the params will bind to SQL when call DB->query().
      *
      * @var array
@@ -286,6 +301,7 @@ abstract class ActiveRecord extends Arrayy
         $this->init_is_running = true;
         $this->init();
         $this->init_is_running = false;
+        $this->default_fields = $this->dirty;
     }
 
     /**
@@ -362,6 +378,7 @@ abstract class ActiveRecord extends Arrayy
             !($value instanceof Arrayy && \array_key_exists($key, $this->relations))
         ) {
             $this->dirty[$key] = $value;
+            unset($this->default_fields[$key]);
         }
 
         return $this;
@@ -662,7 +679,7 @@ abstract class ActiveRecord extends Arrayy
     }
 
     /**
-     * Helper function to copy an existing active record (and insert it into the database).
+     * Helper function to copy an existing active record with all its fields (and insert it into the database).
      *
      * @param bool $insert
      *
@@ -671,6 +688,21 @@ abstract class ActiveRecord extends Arrayy
     public function copy(bool $insert = true): self
     {
         $new = clone $this;
+
+        // INFO: "insert()" writes only the changed fields, but all fields of a copy are new
+        foreach ($this->array as $field => $value) {
+            if (
+                // e.g. a relation
+                !$value instanceof Arrayy
+                &&
+                !\array_key_exists($field, $this->dirty)
+                &&
+                // a column without a type, e.g. "count(1) as count"
+                ($this->properties === [] || !$this->checkPropertiesMismatch || isset($this->properties[$field]))
+            ) {
+                $new->dirty[$field] = $value;
+            }
+        }
 
         if ($insert) {
             /** @noinspection UnusedFunctionResultInspection */
@@ -719,14 +751,15 @@ abstract class ActiveRecord extends Arrayy
             $this->db = DB::getInstance();
         }
 
-        if (\count($this->dirty) === 0) {
+        $data = $this->dirty + \array_intersect_key($this->array, $this->fetched_fields);
+        if ($data === []) {
             return true;
         }
 
-        $value = $this->_filterParam($this->dirty);
+        $value = $this->_filterParam($data);
 
         $fields = [];
-        foreach ($this->dirty as $fieldTmp => $valueTmp) {
+        foreach ($data as $fieldTmp => $valueTmp) {
             $fields['`' . \str_replace('`', '``', (string) $fieldTmp) . '`'] = $valueTmp;
         }
 
@@ -774,6 +807,7 @@ abstract class ActiveRecord extends Arrayy
     public function resetDirty(): self
     {
         $this->dirty = [];
+        $this->fetched_fields = [];
 
         return $this;
     }
@@ -1024,6 +1058,7 @@ abstract class ActiveRecord extends Arrayy
         } elseif ($list instanceof Arrayy) {
             $this->array = $list->getArray();
         }
+        $this->dirty = \array_diff_key($this->dirty, $this->default_fields);
 
         return $this;
     }
@@ -2022,12 +2057,21 @@ abstract class ActiveRecord extends Arrayy
 
         if ($single) {
             $row = $result->fetchArray(true);
-            $return = $row ? self::fillWithRow($obj, $row) : false;
+            if ($row) {
+                $obj->dirty = \array_diff_key($obj->dirty, $obj->default_fields);
+                $return = self::fillWithRow($obj, $row);
+            } else {
+                $return = false;
+            }
         } else {
             $return = CollectionActiveRecord::createFromGeneratorFunction(
                 static function () use ($result, $obj) {
                     for ($row = $result->fetchArray(true); $row; $row = $result->fetchArray()) {
-                        yield self::fillWithRow(clone $obj, $row);
+                        $record = self::fillWithRow(clone $obj, $row);
+                        $record->fetched_fields = $record->dirty;
+                        $record->dirty = [];
+
+                        yield $record;
                     }
                 }
             );
@@ -2094,6 +2138,8 @@ abstract class ActiveRecord extends Arrayy
             // INFO: such a column (e.g. "count(1) as count") never needed a "@property" in the phpdoc of the model
             if (
                 $record->properties !== []
+                &&
+                $record->checkPropertiesMismatch
                 &&
                 !isset($record->properties[$column])
                 &&
