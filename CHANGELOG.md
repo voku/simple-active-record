@@ -8,6 +8,11 @@ Unreleased
   Only the third argument is the operator now (`__call('eq', ['name', 'foo', 'or'])`)
 - fix backticks in field names: they are escaped now (`eq()`, `in()`, ..., `insert()`, `update()`), so a field name
   can no longer add SQL to the query
+- fix `insert()` and `update()` for fields that are changed via array access or `set()`: `$user['name'] = 'foo'` and
+  `$user->set('name', 'foo')` were not written into the database, but `insert()` and `update()` returned `true`. Now they
+  work like `$user->name = 'foo'`, so also a value that is not a column (`$user['foo'] = 'only for the template'`) is a
+  part of the query, use `unset($user['foo'])` before you save the record. `unset($user['name'])`, `remove()` and
+  `clear()` also discard the change now
 - fix fields that are named like a part of the query (`select`, `from`, `join`, `where`, `limit`, `order`, `update`, ...):
   their value was used as SQL, now it is the value of the field. Use the methods to change the query:
   `$user->limit(5)` instead of `$user->limit = 'LIMIT 5'`, and `unset($user->where)` (only this part) or `reset()`

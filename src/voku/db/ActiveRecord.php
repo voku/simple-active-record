@@ -141,6 +141,11 @@ abstract class ActiveRecord extends Arrayy
     private $new_data_are_dirty = true;
 
     /**
+     * @var bool
+     */
+    private $init_is_running = false;
+
+    /**
      * Stored the params will bind to SQL when call DB->query().
      *
      * @var array
@@ -278,7 +283,9 @@ abstract class ActiveRecord extends Arrayy
             $this->table = \strtolower(static::class);
         }
 
+        $this->init_is_running = true;
         $this->init();
+        $this->init_is_running = false;
     }
 
     /**
@@ -328,6 +335,90 @@ abstract class ActiveRecord extends Arrayy
                 $this->dirty[$var] = $val;
             }
         }
+    }
+
+    /**
+     * Set the value of a field, so that "insert()" and "update()" write it into the database: same as "$record->field = $value".
+     *
+     * INFO: a default value from "init()" is not dirty, otherwise it would replace the value that is fetched later.
+     *
+     * @param int|string $key
+     * @param mixed      $value
+     *
+     * @return $this
+     */
+    public function set($key, $value): Arrayy
+    {
+        /** @noinspection UnusedFunctionResultInspection */
+        parent::set($key, $value);
+
+        if (
+            $this->new_data_are_dirty === true
+            &&
+            $this->init_is_running === false
+            &&
+            !$value instanceof ActiveRecordExpressions
+            &&
+            !($value instanceof Arrayy && \array_key_exists($key, $this->relations))
+        ) {
+            $this->dirty[$key] = $value;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Set the value of a field via array access: same as "set()".
+     *
+     * @param int|string|null $offset
+     * @param mixed           $value
+     *
+     * @return void
+     */
+    #[\ReturnTypeWillChange]
+    public function offsetSet($offset, $value)
+    {
+        if ($offset === null) {
+            parent::offsetSet($offset, $value);
+        } else {
+            /** @noinspection UnusedFunctionResultInspection */
+            $this->set($offset, $value);
+        }
+    }
+
+    /**
+     * Remove a field via array access, "insert()" and "update()" do not write it anymore.
+     *
+     * @param int|string $offset
+     *
+     * @return void
+     */
+    #[\ReturnTypeWillChange]
+    public function offsetUnset($offset)
+    {
+        parent::offsetUnset($offset);
+
+        unset($this->dirty[$offset]);
+    }
+
+    /**
+     * Remove one field or all fields, "insert()" and "update()" do not write them anymore.
+     *
+     * @param int|int[]|string|string[]|null $key
+     *
+     * @return $this
+     */
+    public function clear($key = null): Arrayy
+    {
+        if ($key === null) {
+            /** @noinspection UnusedFunctionResultInspection */
+            $this->resetDirty();
+        }
+
+        /** @noinspection UnusedFunctionResultInspection */
+        parent::clear($key);
+
+        return $this;
     }
 
     /**
@@ -1640,6 +1731,20 @@ abstract class ActiveRecord extends Arrayy
     protected function init()
     {
         // can be overwritten in sub-classes
+    }
+
+    /**
+     * Helper function for "remove()".
+     *
+     * @param float|int|string $key
+     *
+     * @return bool
+     */
+    protected function internalRemove($key): bool
+    {
+        unset($this->dirty[$key]);
+
+        return parent::internalRemove($key);
     }
 
     /**

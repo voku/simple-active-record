@@ -197,6 +197,15 @@ If update was successful, it will return the affected rows as int, otherwise it 
   $user->notnull('id')->orderBy('id desc')->fetch();
   $user->email = 'test@example.com';
   $user->update();
+  
+  // OR //
+  
+  $user['email'] = 'test@example.com';
+  $user->update();
+  
+  // OR //
+  
+  $user->set('email', 'test@example.com')->update();
 ```
 
 #### Form data
