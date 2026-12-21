@@ -6,6 +6,8 @@ Unreleased
 - fix conditions with the value `or`: `eq('name', 'or')`, `ne()`, `like()`, `gt()`, ... read the value also as the
   operator, so the condition was added with `OR` instead of `AND` (`... WHERE id = 1 OR name = 'or'`).
   Only the third argument is the operator now (`__call('eq', ['name', 'foo', 'or'])`)
+- fix backticks in field names: they are escaped now (`eq()`, `in()`, ..., `insert()`, `update()`), so a field name
+  can no longer add SQL to the query
 
 1.8.2 (2026-12-18)
 ------------------

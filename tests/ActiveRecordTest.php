@@ -763,6 +763,52 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * A backtick in a field name must not end the quoted name.
+     */
+    public function testBacktickInFieldName()
+    {
+        $this->db->query(
+            'CREATE TEMPORARY TABLE field_name (
+                id INTEGER NOT NULL AUTO_INCREMENT,
+                name TEXT,
+                `na``me` TEXT,
+                PRIMARY KEY (id)
+            );'
+        );
+
+        $newRecord = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'field_name';
+
+                public $primaryKeyName = 'id';
+            };
+        };
+
+        $record = $newRecord();
+        $record->name = 'foo';
+        $record->{'na`me'} = 'bar';
+        $id = $record->insert();
+        static::assertSame(1, $id);
+
+        $record = $newRecord()->eq('na`me', 'bar')->fetch();
+        static::assertSame($id, $record->id);
+        static::assertSame('foo', $record->name);
+        static::assertSame('bar', $record->{'na`me'});
+
+        static::assertCount(1, $newRecord()->in('na`me', ['bar', 'lall'])->fetchAll());
+        static::assertCount(0, $newRecord()->isNull('na`me')->fetchAll());
+
+        $record->{'na`me'} = 'new';
+        static::assertSame(1, $record->update());
+
+        $record = $newRecord()->fetch($id);
+        static::assertSame('foo', $record->name);
+        static::assertSame('new', $record->{'na`me'});
+
+        $this->db->query('DROP TEMPORARY TABLE field_name');
+    }
+
+    /**
      * @depends testInit
      */
     public function testNullBoolAndDateTimeValues()

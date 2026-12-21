@@ -635,7 +635,7 @@ abstract class ActiveRecord extends Arrayy
 
         $fields = [];
         foreach ($this->dirty as $fieldTmp => $valueTmp) {
-            $fields['`' . $fieldTmp . '`'] = $valueTmp;
+            $fields['`' . \str_replace('`', '``', (string) $fieldTmp) . '`'] = $valueTmp;
         }
 
         /** @noinspection SqlNoDataSourceInspection */
@@ -1049,7 +1049,7 @@ abstract class ActiveRecord extends Arrayy
         string $operator_concat = 'AND',
         string $name = self::SQL_WHERE
     ): self {
-        $field = '`' . $field . '`';
+        $field = '`' . \str_replace('`', '``', $field) . '`';
         if ($value === null && $name === self::SQL_SET) {
             // "SET `field` = NULL"
             $value = 'NULL';
