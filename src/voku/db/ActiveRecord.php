@@ -530,9 +530,7 @@ abstract class ActiveRecord extends Arrayy
                 ]
             ),
             $this->params,
-            $this->reset(),
-            false,
-            true
+            $this->reset()
         );
     }
 
@@ -568,9 +566,7 @@ abstract class ActiveRecord extends Arrayy
                 ]
             ),
             $this->params,
-            $this->reset(),
-            false,
-            true
+            $this->reset()
         );
     }
 
@@ -894,9 +890,7 @@ abstract class ActiveRecord extends Arrayy
         return $this->query(
             $query,
             $this->params,
-            $this->reset(),
-            false,
-            true
+            $this->reset()
         );
     }
 
@@ -911,9 +905,7 @@ abstract class ActiveRecord extends Arrayy
         return $this->query(
             $query,
             $this->params,
-            $this->reset(),
-            false,
-            true
+            $this->reset()
         );
     }
 
@@ -1895,7 +1887,7 @@ abstract class ActiveRecord extends Arrayy
      *                          <p>
      *                          The param will be bind to the $sql query.
      *                          </p>
-     * @param self|null $obj
+     * @param self      $obj
      *                          <p>
      *                          The object, if find record in database, we will assign the attributes into
      *                          this object.
@@ -1905,22 +1897,15 @@ abstract class ActiveRecord extends Arrayy
      *                          If set to true, we will find record and fetch in current object, otherwise
      *                          will find all records.
      *                          </p>
-     * @param bool      $yield
-     *                          <p>
-     *                          If set to true, we will return a generator via yield.
-     *                          </p>
      *
-     * @return CollectionActiveRecord|false|\Generator|static|static[]
-     * @psalm-return CollectionActiveRecord<TKey,T>|false|static|static[]
-     *
-     * @noinspection PhpInconsistentReturnPointsInspection
+     * @return CollectionActiveRecord|false|static
+     * @psalm-return CollectionActiveRecord<TKey,T>|false|static
      */
     private function query(
         string $sql,
-        array $param = [],
-        self $obj = null,
-        bool $single = false,
-        bool $yield = false
+        array $param,
+        self $obj,
+        bool $single = false
     ) {
         $result = $this->execute($sql, $param);
 
@@ -1928,50 +1913,96 @@ abstract class ActiveRecord extends Arrayy
             return false;
         }
 
-        if ($obj && \is_object($obj) === true) {
-            $called_class = $obj;
-        } else {
-            $called_class = static::class;
-        }
-
         $this->setNewDataAreDirty(false);
 
         if ($single) {
-            if ($yield) {
-                $return = static function () use ($result, $called_class) {
-                    return $result->fetchYield($called_class, null, true);
-                };
-            } else {
-                $return = $result->fetchObject($called_class, null, true);
-            }
+            $row = $result->fetchArray(true);
+            $return = $row ? self::fillWithRow($obj, $row) : false;
         } else {
-            /** @noinspection NestedPositiveIfStatementsInspection */
-            if ($yield) {
-                $return = static function () use ($result, $called_class) {
-                    return $result->fetchAllYield($called_class, null);
-                };
-            } else {
-                $return = $result->fetchAllObject($called_class, null);
-            }
-        }
-
-        $tmpCollection = null;
-        if (!$single) {
-            if (\is_callable($return)) {
-                $tmpCollection = CollectionActiveRecord::createFromGeneratorFunction(
-                    $return
-                );
-            } else {
-                $tmpCollection = new CollectionActiveRecord();
-                foreach ($return as $key => $value) {
-                    $tmpCollection[$key] = $value;
+            $return = CollectionActiveRecord::createFromGeneratorFunction(
+                static function () use ($result, $obj) {
+                    for ($row = $result->fetchArray(true); $row; $row = $result->fetchArray()) {
+                        yield self::fillWithRow(clone $obj, $row);
+                    }
                 }
-            }
+            );
         }
 
         $this->setNewDataAreDirty(true);
 
-        return $tmpCollection ?? $return;
+        return $return;
+    }
+
+    /**
+     * Helper function to fill a record with a row from the database.
+     *
+     * INFO: a column is only the value of a field, it never calls a method and never changes a property of this class,
+     *       also if it is named e.g. "count", "delete" or "table". Only the model itself can add a public property or
+     *       a setter ("setFooBar($value)" for the column "foo_bar") for a column. Both are used via reflection, because
+     *       "strict_types" from this file must not be used for the types of the model.
+     *
+     * @param self  $record
+     * @param array $row
+     *
+     * @return self
+     */
+    private static function fillWithRow(self $record, array $row): self
+    {
+        foreach ($row as $column => $value) {
+            $column = (string) $column;
+
+            $method = \str_replace(['_', ' '], '', $column);
+            $setter = 'set' . $method;
+            if (\method_exists($record, $setter) && !\method_exists(self::class, $setter)) {
+                $reflection = new \ReflectionMethod($record, $setter);
+                if (
+                    $reflection->isPublic()
+                    &&
+                    $reflection->getNumberOfParameters() > 0
+                    &&
+                    $reflection->getNumberOfRequiredParameters() <= 1
+                ) {
+                    $reflection->invoke($record, $value);
+
+                    continue;
+                }
+            }
+
+            // INFO: a model can declare e.g. "$table" as public
+            if (
+                \property_exists(\get_class($record), $column)
+                &&
+                (
+                    !\property_exists(self::class, $column)
+                    ||
+                    (new \ReflectionProperty(self::class, $column))->isPrivate()
+                )
+            ) {
+                $reflection = new \ReflectionProperty($record, $column);
+                if ($reflection->isPublic() && !$reflection->isStatic()) {
+                    $reflection->setValue($record, $value);
+
+                    continue;
+                }
+            }
+
+            // INFO: such a column (e.g. "count(1) as count") never needed a "@property" in the phpdoc of the model
+            if (
+                $record->properties !== []
+                &&
+                !isset($record->properties[$column])
+                &&
+                (\method_exists($record, $method) || \method_exists($record, $setter))
+            ) {
+                $record->internalSet($column, $value, false);
+
+                continue;
+            }
+
+            $record->__set($column, $value);
+        }
+
+        return $record;
     }
 
     /**

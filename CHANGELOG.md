@@ -12,6 +12,12 @@ Unreleased
   their value was used as SQL, now it is the value of the field. Use the methods to change the query:
   `$user->limit(5)` instead of `$user->limit = 'LIMIT 5'`, and `unset($user->where)` (only this part) or `reset()`
   (the complete query) instead of `$user->where = null`
+- fix fetched columns that are named like a method (`count`, `sort`, `size`, `keys`, `table`, `where`, `delete`, `copy`,
+  `execute`, ...): `fetch()`, `fetchAll()`, ... called this method with the value of the column, so the value was lost
+  (e.g. `select('count(1) as count')`), or the record, the query or even the data in the database was changed.
+  A column is only the value of a field now. Public properties and setters of your model (`setFirstName($value)` for the
+  column `first_name`) are still used, but no longer a method that has the same name as the column. If your model has
+  `@property` types, but none for such a column, you can read the value, but it is not written into the database
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)

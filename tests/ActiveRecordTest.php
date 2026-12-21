@@ -897,6 +897,216 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * A fetched column is only the value of a field, also if it is named like a method or a property of the class.
+     */
+    public function testMethodNameAsColumnName()
+    {
+        $newRecord = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                protected $table = 'method_name';
+            };
+        };
+        $newRecordWithPublicTable = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'method_name';
+
+                public $primaryKeyName = 'id';
+            };
+        };
+
+        $columns = [
+            'table', 'primaryKeyName', 'primary_key', 'db', 'params', 'relations', 'new_data_are_dirty',
+            'select', 'from', 'where', 'having', 'limit', 'orderBy', 'group_by', 'eq', 'wrap', 'reset',
+            'insert', 'update', 'delete', 'copy', 'fetch', 'fetchByQuery', 'execute',
+            'count', 'size', 'keys', 'sort', 'filter', 'clear', 'append', 'get', 'set', 'flags', 'unserialize',
+        ];
+        foreach ($columns as $column) {
+            $this->db->query(
+                'CREATE TEMPORARY TABLE method_name (
+                    id INTEGER NOT NULL AUTO_INCREMENT,
+                    name TEXT,
+                    `' . $column . '` TEXT,
+                    PRIMARY KEY (id)
+                );'
+            );
+            $this->db->query('INSERT INTO method_name (name, `' . $column . "`) VALUES ('one', '1'), ('two', '2')");
+
+            foreach ([$newRecord, $newRecordWithPublicTable] as $new) {
+                $record = $new()->fetch(1);
+                static::assertSame(['id' => 1, 'name' => 'one', $column => '1'], $record->getArray(), $column);
+                static::assertSame('1', $record[$column], $column);
+                static::assertSame([], $record->getDirty(), $column);
+                static::assertSame('method_name', $record->getTable(), $column);
+                static::assertSame('id', $record->getPrimaryKeyName(), $column);
+
+                $records = $new()->fetchAll();
+                static::assertCount(2, $records, $column);
+                static::assertSame(['id' => 2, 'name' => 'two', $column => '2'], $records[1]->getArray(), $column);
+            }
+
+            // only the changed field of this record is updated
+            $record = $newRecord()->fetch(1);
+            static::assertSame('1', $record->{$column}, $column);
+            $record->name = 'new';
+            static::assertSame(1, $record->update(), $column);
+            static::assertSame(
+                [
+                    ['id' => 1, 'name' => 'new', $column => '1'],
+                    ['id' => 2, 'name' => 'two', $column => '2'],
+                ],
+                $this->db->query('SELECT * FROM method_name ORDER BY id')->fetchAllArray(),
+                $column
+            );
+
+            // ... and a copy has all fields
+            $copy = $newRecord()->fetchAll()[1]->copy();
+            static::assertSame(3, $copy->id, $column);
+            static::assertSame(['id' => 3, 'name' => 'two', $column => '2'], $newRecord()->fetch(3)->getArray(), $column);
+
+            $this->db->query('DROP TEMPORARY TABLE method_name');
+        }
+    }
+
+    /**
+     * @depends testInit
+     */
+    public function testAliasAsColumnName()
+    {
+        // with and without "@property" types
+        $user = new class() extends \voku\db\ActiveRecord {
+            protected $table = 'user';
+        };
+        foreach ([new FoobarUser(), $user] as $user) {
+            $count = (clone $user)->select('count(1) as count')->fetch()->count;
+            static::assertGreaterThan(0, $count);
+            static::assertSame($count, (clone $user)->select('count(1) as count')->fetchAll()[0]->count);
+        }
+
+        // a column without a "@property" type is not written into the database
+        $user = new FoobarUser();
+        $user->name = 'alias';
+        $user->password = 'foo';
+        $user = (new FoobarUser())->select('user.*, 1 as count')->eq('id', $user->insert())->fetchAll()[0];
+        static::assertSame(1, $user->count);
+        static::assertSame(['id', 'name', 'password'], \array_keys($user->getDirty()));
+
+        $id = $user->id;
+        $user = (new FoobarUser())->select('user.*, 1 as `table`')->eq('id', $id)->fetch();
+        static::assertSame(1, $user['table']);
+        static::assertSame('user', $user->getTable());
+
+        // ... but it is a normal field if the model has the type
+        $user = new
+        /**
+         * @property int $id
+         * @property int $count
+         */
+        class() extends \voku\db\ActiveRecord {
+            protected $table = 'user';
+        };
+        static::assertSame(['id' => $id, 'count' => 1], $user->select('id, 1 as count')->eq('id', $id)->fetchAll()[0]->getDirty());
+
+        // ... and all other columns still need the type
+        try {
+            (new FoobarUser())->select('user.*, 1 as total')->eq('id', $id)->fetch();
+            static::fail('"total" has no type');
+        } catch (\TypeError $e) {
+            static::assertStringContainsString('total', $e->getMessage());
+        }
+
+        // a number and a dot
+        $user = new class() extends \voku\db\ActiveRecord {
+            protected $table = 'user';
+        };
+        $user = $user->select("'foo' as `0`, 'bar' as `foo.bar`")->fetch();
+        static::assertSame('foo', $user[0]);
+        static::assertSame('bar', $user['foo.bar']);
+    }
+
+    /**
+     * The model itself can add setters and public properties for the columns.
+     */
+    public function testSetterAndPublicPropertyFromModel()
+    {
+        $this->db->query(
+            'CREATE TEMPORARY TABLE setter (
+                id INTEGER NOT NULL AUTO_INCREMENT,
+                first_name TEXT,
+                price DECIMAL(10,2),
+                amount DECIMAL(10,2),
+                params TEXT,
+                archive TEXT,
+                secret TEXT,
+                hidden TEXT,
+                shared TEXT,
+                nothing TEXT,
+                two TEXT,
+                PRIMARY KEY (id)
+            );'
+        );
+        $this->db->query("INSERT INTO setter (first_name, price, amount, params, archive, secret, hidden, shared, nothing, two) VALUES ('foo', 1.5, 2.5, 'a', 'b', 'c', 'd', 'e', 'f', 'g')");
+
+        $newRecord = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $amount;
+
+                public $params;
+
+                public $calls = [];
+
+                public static $shared;
+
+                protected $hidden;
+
+                protected $table = 'setter';
+
+                public function setFirstName(string $firstName)
+                {
+                    $this->first_name = \strtoupper($firstName);
+                }
+
+                public function setPrice(float $price)
+                {
+                    $this->calls[] = $price;
+                }
+
+                public function archive($value = null)
+                {
+                    $this->calls[] = $value;
+                }
+
+                public function setNothing()
+                {
+                    $this->calls[] = 'nothing';
+                }
+
+                public function setTwo($one, $two)
+                {
+                    $this->calls[] = 'two';
+                }
+
+                protected function setSecret($value)
+                {
+                    $this->calls[] = $value;
+                }
+            };
+        };
+
+        foreach ([$newRecord()->fetch(1), $newRecord()->fetchAll()[0]] as $record) {
+            static::assertSame('FOO', $record->first_name);
+            static::assertSame([1.5], $record->calls);
+            static::assertSame(2.5, (float) $record->amount);
+            static::assertSame('a', $record->params);
+            static::assertSame(
+                ['id' => 1, 'first_name' => 'FOO', 'archive' => 'b', 'secret' => 'c', 'hidden' => 'd', 'shared' => 'e', 'nothing' => 'f', 'two' => 'g'],
+                $record->getArray()
+            );
+        }
+
+        $this->db->query('DROP TEMPORARY TABLE setter');
+    }
+
+    /**
      * @depends testInit
      */
     public function testNullBoolAndDateTimeValues()
