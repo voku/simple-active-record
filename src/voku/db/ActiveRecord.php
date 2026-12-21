@@ -288,7 +288,8 @@ abstract class ActiveRecord extends Arrayy
      */
     public function __unset($var)
     {
-        if (\array_key_exists($var, $this->sqlExpressions)) {
+        // INFO: a field can have the same name as a part of the query
+        if (!\array_key_exists($var, $this->array) && !\array_key_exists($var, $this->dirty)) {
             unset($this->sqlExpressions[$var]);
         }
 
@@ -397,7 +398,14 @@ abstract class ActiveRecord extends Arrayy
      */
     public function &__get($var)
     {
-        if (\array_key_exists($var, $this->sqlExpressions)) {
+        // INFO: a field can have the same name as a part of the query
+        if (
+            \array_key_exists($var, $this->sqlExpressions)
+            &&
+            !\array_key_exists($var, $this->array)
+            &&
+            !\array_key_exists($var, $this->dirty)
+        ) {
             return $this->sqlExpressions[$var];
         }
 

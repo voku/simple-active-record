@@ -10,7 +10,8 @@ Unreleased
   can no longer add SQL to the query
 - fix fields that are named like a part of the query (`select`, `from`, `join`, `where`, `limit`, `order`, `update`, ...):
   their value was used as SQL, now it is the value of the field. Use the methods to change the query:
-  `$user->limit(5)` instead of `$user->limit = 'LIMIT 5'`, and `reset()` instead of `$user->where = null`
+  `$user->limit(5)` instead of `$user->limit = 'LIMIT 5'`, and `unset($user->where)` (only this part) or `reset()`
+  (the complete query) instead of `$user->where = null`
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)

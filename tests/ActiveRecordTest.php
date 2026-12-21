@@ -835,7 +835,7 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
             $record->name = $name;
             $record->order = 'foo';
             $record->update = $sql;
-            static::assertIsInt($record->insert());
+            static::assertTrue(\is_int($record->insert()));
         }
 
         $record = $newRecord()->orderBy('id ASC')->fetch();
@@ -877,6 +877,21 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
                 static::assertSame(2, $records[0]->id, $sqlPart);
             }
         }
+
+        // the field comes first, also if the query has this part
+        $record = $newRecord()->eq('name', 'two');
+        foreach ([null, 'foo'] as $value) {
+            $record->where = $value;
+            static::assertSame($value, $record->where);
+        }
+        unset($record->where);
+        static::assertInstanceOf(\voku\db\ActiveRecordExpressions::class, $record->where);
+        static::assertCount(1, $record->fetchAll());
+
+        // without such a field, only this part of the query is removed
+        $record = $newRecord()->eq('name', 'two')->orderBy('id DESC')->limit(5);
+        unset($record->where);
+        static::assertSame([2, 1], \array_column($record->fetchAll()->getArray(), 'id'));
 
         $this->db->query('DROP TEMPORARY TABLE sql_part_name');
     }
