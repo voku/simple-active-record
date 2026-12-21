@@ -359,7 +359,7 @@ abstract class ActiveRecord extends Arrayy
                 $args[0],
                 self::$operators[$nameTmp],
                 $args[1] ?? null,
-                \is_string(\end($args)) && \strtolower(\end($args)) === 'or' ? 'OR' : 'AND'
+                isset($args[2]) && \is_string($args[2]) && \strtolower($args[2]) === 'or' ? 'OR' : 'AND'
             );
         } elseif (\array_key_exists($nameTmp, $this->sqlParts)) {
             $this->{$name} = new ActiveRecordExpressions(

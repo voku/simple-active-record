@@ -702,6 +702,67 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * The value "or" must not change how the condition is concatenated.
+     *
+     * @depends testInit
+     */
+    public function testOrAsConditionValue()
+    {
+        $ids = [];
+        foreach (['or', 'OR', 'and', 'foo'] as $name) {
+            $user = new FoobarUser();
+            $user->name = $name;
+            $user->password = 'or-as-value';
+            $ids[$name] = $user->insert();
+        }
+
+        $fetchIds = static function (FoobarUser $user): array {
+            $idsTmp = [];
+            foreach ($user->orderBy('id ASC')->fetchAll() as $userTmp) {
+                $idsTmp[] = $userTmp->id;
+            }
+
+            return $idsTmp;
+        };
+        $newUser = static function () use ($ids): FoobarUser {
+            return (new FoobarUser())->eq('id', $ids['foo']);
+        };
+
+        // the first condition only matches "foo"
+        foreach (['or', 'OR', 'oR'] as $value) {
+            foreach (['equal', 'eq', 'like', 'greaterThan', 'gt', 'greaterThanOrEqual', 'ge', 'gte'] as $method) {
+                static::assertSame([], $fetchIds($newUser()->{$method}('name', $value)), $method . ': ' . $value);
+            }
+            foreach (['notEqual', 'ne', 'lessThan', 'lt', 'lessThanOrEqual', 'le', 'lte'] as $method) {
+                static::assertSame([$ids['foo']], $fetchIds($newUser()->{$method}('name', $value)), $method . ': ' . $value);
+            }
+        }
+
+        // the value itself is still found
+        static::assertSame($ids['or'], (new FoobarUser())->eq('id', $ids['or'])->eq('name', 'or')->fetch()->id);
+
+        // also inside of "wrap()"
+        static::assertSame([], $fetchIds($newUser()->wrap()->eq('password', 'or-as-value')->eq('name', 'or')->wrap('AND')));
+
+        // the operator is the third argument
+        $user = $newUser();
+        $user->__call('eq', ['name', 'and', 'or']);
+        static::assertSame([$ids['and'], $ids['foo']], $fetchIds($user));
+
+        $user = $newUser();
+        $user->__call('eq', ['name', 'or', 'AND']);
+        static::assertSame([], $fetchIds($user));
+
+        $user = $newUser();
+        $user->__call('in', ['name', ['and'], 'OR']);
+        static::assertSame([$ids['and'], $ids['foo']], $fetchIds($user));
+
+        foreach ($ids as $id) {
+            static::assertTrue((new FoobarUser())->delete($id));
+        }
+    }
+
+    /**
      * @depends testInit
      */
     public function testNullBoolAndDateTimeValues()
