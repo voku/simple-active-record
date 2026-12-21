@@ -1162,6 +1162,147 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * "$record['field']" and "set()" must be written into the database like "$record->field".
+     */
+    public function testArrayAccessAndSetAreDirty()
+    {
+        $this->db->query(
+            'CREATE TEMPORARY TABLE array_access (
+                id INTEGER NOT NULL AUTO_INCREMENT,
+                name TEXT,
+                status TEXT,
+                PRIMARY KEY (id)
+            );'
+        );
+
+        $newRecord = static function (array $data = []) {
+            return new class($data) extends \voku\db\ActiveRecord {
+                protected $table = 'array_access';
+
+                protected function init()
+                {
+                    $this->addRelation('contact', self::HAS_ONE, FoobarContact::class, 'user_id');
+
+                    // default values
+                    $this['status'] = 'default';
+                    $this->set('name', 'default');
+                }
+            };
+        };
+        $rows = function (): array {
+            return $this->db->query('SELECT name, status FROM array_access ORDER BY id')->fetchAllArray();
+        };
+
+        $ways = [
+            'property'     => static function ($record, $field, $value) {
+                $record->{$field} = $value;
+            },
+            'array access' => static function ($record, $field, $value) {
+                $record[$field] = $value;
+            },
+            'set()'        => static function ($record, $field, $value) {
+                static::assertSame($record, $record->set($field, $value));
+            },
+        ];
+        $expected = [];
+        foreach ($ways as $way => $set) {
+            // insert
+            $record = $newRecord();
+            $set($record, 'name', 'foo');
+            static::assertSame('foo', $record->name, $way);
+            static::assertSame(['name' => 'foo'], $record->getDirty(), $way);
+            $id = $record->insert();
+            static::assertTrue(\is_int($id), $way);
+            static::assertSame([], $record->getDirty(), $way);
+            $expected[] = ['name' => 'foo', 'status' => null];
+            static::assertSame($expected, $rows(), $way);
+
+            // update, also with "null"
+            foreach (['bar', null] as $value) {
+                $record = $newRecord()->fetch($id);
+                static::assertSame([], $record->getDirty(), $way);
+                $set($record, 'name', $value);
+                $set($record, 'status', 'new');
+                static::assertSame($value, $record->name, $way);
+                static::assertSame(1, $record->update(), $way);
+                static::assertTrue($record->update(), $way);
+                $expected[$id - 1] = ['name' => $value, 'status' => 'new'];
+                static::assertSame($expected, $rows(), $way);
+                $this->db->query("UPDATE array_access SET status = 'old' WHERE id = " . (int) $id);
+                $expected[$id - 1]['status'] = 'old';
+            }
+
+            // the last value counts
+            foreach ($ways as $set2) {
+                $record = $newRecord();
+                $set($record, 'name', 'one');
+                $set2($record, 'name', 'two');
+                static::assertSame('two', $record->name, $way);
+                static::assertSame(['name' => 'two'], $record->getDirty(), $way);
+            }
+
+            // a removed field is not written anymore
+            $removes = [
+                'unset()'      => static function ($record) {
+                    unset($record['name']);
+                },
+                'remove()'     => static function ($record) {
+                    $record->remove('name');
+                },
+                'clear(field)' => static function ($record) {
+                    static::assertSame($record, $record->clear('name'));
+                },
+                'clear()'      => static function ($record) {
+                    static::assertSame($record, $record->clear());
+                    static::assertSame([], $record->getArray());
+                },
+            ];
+            foreach ($removes as $remove => $unset) {
+                $record = $newRecord();
+                $set($record, 'name', 'foo');
+                $unset($record);
+                static::assertSame([], $record->getDirty(), $way . ' + ' . $remove);
+                static::assertNull($record->name, $way . ' + ' . $remove);
+            }
+            $record = $newRecord();
+            $set($record, 'name', 'foo');
+            $set($record, 'status', 'bar');
+            $record->clear('name');
+            static::assertSame(['status' => 'bar'], $record->getDirty(), $way);
+        }
+
+        // the default values from "init()" do not replace the values from the database
+        $record = $newRecord();
+        static::assertSame(['status' => 'default', 'name' => 'default'], $record->getArray());
+        static::assertSame([], $record->getDirty());
+        static::assertSame('old', $record->fetch(1)->status);
+        static::assertSame([], $record->getDirty());
+
+        // ... but a property from "init()" is written by "insert()"
+        $record = new class() extends \voku\db\ActiveRecord {
+            protected $table = 'array_access';
+
+            protected function init()
+            {
+                $this->status = 'default';
+            }
+        };
+        static::assertSame(['status' => 'default'], $record->getDirty());
+
+        // values from the constructor are not dirty
+        static::assertSame([], $newRecord(['name' => 'foo'])->getDirty());
+
+        // no fields: a relation, a part of the query and a value without a key
+        $record = $newRecord()->fetch(1);
+        $record['contact'] = new FoobarContact();
+        $record->set('where', new \voku\db\ActiveRecordExpressions());
+        $record[] = 'foo';
+        static::assertSame([], $record->getDirty());
+
+        $this->db->query('DROP TEMPORARY TABLE array_access');
+    }
+
+    /**
      * @depends testRelations
      *
      * @param FoobarContact $contact
