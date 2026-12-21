@@ -40,6 +40,7 @@ You can download it from here, or require it using [composer](https://packagist.
     * [fetch(integer $id = null) : bool|\ActiveRecord](#fetchinteger--id--null--boolactiverecord)
     * [fetchAll() : $this[]](#fetchall--this)
     * [update() : bool|int](#update--boolint)
+    * [Form data](#form-data)
     * [delete() : bool](#update--boolint)
   * [Active Record | SQL part functions](#active-record--sql-part-functions)
     * [select()](#select)
@@ -195,6 +196,22 @@ If update was successful, it will return the affected rows as int, otherwise it 
   $user = new User();
   $user->notnull('id')->orderBy('id desc')->fetch();
   $user->email = 'test@example.com';
+  $user->update();
+```
+
+#### Form data
+Copy only the fields that the user is allowed to change into the record, never all fields from the request: otherwise the
+user can also change other columns (e.g. "role") and the public properties of your class. `$table` and `$primaryKeyName`
+are used in the query without escaping, so do not declare them as `public`.
+
+```php
+  $user = new User();
+  $user->fetchById(1);
+  foreach (['name', 'email'] as $field) {
+      if (isset($_POST[$field]) && is_string($_POST[$field])) {
+          $user->{$field} = $_POST[$field];
+      }
+  }
   $user->update();
 ```
 
@@ -368,9 +385,9 @@ use voku\db\ActiveRecord;
  * @property Contact   $contact
  */
 class User extends ActiveRecord {
-  public $table = 'user';
+  protected $table = 'user';
 
-  public $primaryKey = 'id';
+  protected $primaryKeyName = 'id';
   
   protected function init()
   {
@@ -412,9 +429,9 @@ class User extends ActiveRecord {
  * @property User   $user
  */
 class Contact extends ActiveRecord {
-  public $table = 'contact';
+  protected $table = 'contact';
 
-  public $primaryKey = 'id';
+  protected $primaryKeyName = 'id';
   
   protected function init()
   {

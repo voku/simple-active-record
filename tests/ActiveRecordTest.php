@@ -809,6 +809,79 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * The value of a field must not be used as a part of the query, also if the field is named like it.
+     */
+    public function testSqlPartNameAsFieldName()
+    {
+        $this->db->query(
+            'CREATE TEMPORARY TABLE sql_part_name (
+                id INTEGER NOT NULL AUTO_INCREMENT,
+                name TEXT,
+                `order` TEXT,
+                `update` TEXT,
+                PRIMARY KEY (id)
+            );'
+        );
+
+        $newRecord = static function (array $data = []) {
+            return new class($data) extends \voku\db\ActiveRecord {
+                protected $table = 'sql_part_name';
+            };
+        };
+        $sql = "UPDATE sql_part_name SET name = 'lall' -- ";
+
+        foreach (['one', 'two'] as $name) {
+            $record = $newRecord();
+            $record->name = $name;
+            $record->order = 'foo';
+            $record->update = $sql;
+            static::assertIsInt($record->insert());
+        }
+
+        $record = $newRecord()->orderBy('id ASC')->fetch();
+        static::assertSame('one', $record->name);
+        static::assertSame('foo', $record->order);
+        static::assertSame($sql, $record->update);
+
+        // only the changed fields of this record are updated
+        $record->name = 'new';
+        $record->order = 'bar';
+        $record->update = $sql . 'new';
+        static::assertSame(1, $record->update());
+
+        $record = $newRecord()->fetch(1);
+        static::assertSame('new', $record->name);
+        static::assertSame('bar', $record->order);
+        static::assertSame($sql . 'new', $record->update);
+        static::assertSame('two', $newRecord()->fetch(2)->name);
+
+        // the same via array access and constructor
+        $record['update'] = $sql;
+        $record->name = 'array';
+        static::assertSame(1, $record->update());
+        static::assertSame('two', $newRecord()->fetch(2)->name);
+
+        $record = $newRecord(['id' => 1, 'update' => $sql]);
+        $record->name = 'constructor';
+        static::assertSame(1, $record->update());
+        static::assertSame('constructor', $newRecord()->fetch(1)->name);
+        static::assertSame('two', $newRecord()->fetch(2)->name);
+
+        // all parts of a query
+        foreach (['select', 'insert', 'update', 'set', 'delete', 'join', 'from', 'values', 'where', 'having', 'limit', 'order', 'group'] as $sqlPart) {
+            foreach (['foo', null] as $value) {
+                $record = $newRecord()->eq('name', 'two');
+                $record->{$sqlPart} = $value;
+                $records = $record->fetchAll();
+                static::assertCount(1, $records, $sqlPart);
+                static::assertSame(2, $records[0]->id, $sqlPart);
+            }
+        }
+
+        $this->db->query('DROP TEMPORARY TABLE sql_part_name');
+    }
+
+    /**
      * @depends testInit
      */
     public function testNullBoolAndDateTimeValues()
