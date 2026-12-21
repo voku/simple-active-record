@@ -883,9 +883,9 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
         foreach ([null, 'foo'] as $value) {
             $record->where = $value;
             static::assertSame($value, $record->where);
+            unset($record->where);
+            static::assertInstanceOf(\voku\db\ActiveRecordExpressions::class, $record->where);
         }
-        unset($record->where);
-        static::assertInstanceOf(\voku\db\ActiveRecordExpressions::class, $record->where);
         static::assertCount(1, $record->fetchAll());
 
         // without such a field, only this part of the query is removed

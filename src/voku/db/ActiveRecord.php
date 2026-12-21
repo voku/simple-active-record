@@ -293,12 +293,8 @@ abstract class ActiveRecord extends Arrayy
             unset($this->sqlExpressions[$var]);
         }
 
-        if (isset($this->array[$var])) {
-            unset($this->array[$var]);
-        }
-
-        // also a dirty "null"
-        unset($this->dirty[$var]);
+        // also a "null"
+        unset($this->array[$var], $this->dirty[$var]);
     }
 
     /**
