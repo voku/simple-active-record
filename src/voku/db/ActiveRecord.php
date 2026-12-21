@@ -288,16 +288,13 @@ abstract class ActiveRecord extends Arrayy
      */
     public function __unset($var)
     {
-        if (\array_key_exists($var, $this->sqlExpressions)) {
+        // INFO: a field can have the same name as a part of the query
+        if (!\array_key_exists($var, $this->array) && !\array_key_exists($var, $this->dirty)) {
             unset($this->sqlExpressions[$var]);
         }
 
-        if (isset($this->array[$var])) {
-            unset($this->array[$var]);
-        }
-
-        // also a dirty "null"
-        unset($this->dirty[$var]);
+        // also a "null"
+        unset($this->array[$var], $this->dirty[$var]);
     }
 
     /**
@@ -310,9 +307,10 @@ abstract class ActiveRecord extends Arrayy
      */
     public function __set($var, $val)
     {
+        // INFO: everything else is the value of a field, also if the field is named e.g. "order" or "limit"
         if (
-            \array_key_exists($var, $this->sqlExpressions)
-            ||
+            $val instanceof ActiveRecordExpressions
+            &&
             \array_key_exists($var, $this->defaultSqlExpressions)
         ) {
             $this->sqlExpressions[$var] = $val;
@@ -359,10 +357,10 @@ abstract class ActiveRecord extends Arrayy
                 $args[0],
                 self::$operators[$nameTmp],
                 $args[1] ?? null,
-                \is_string(\end($args)) && \strtolower(\end($args)) === 'or' ? 'OR' : 'AND'
+                isset($args[2]) && \is_string($args[2]) && \strtolower($args[2]) === 'or' ? 'OR' : 'AND'
             );
         } elseif (\array_key_exists($nameTmp, $this->sqlParts)) {
-            $this->{$name} = new ActiveRecordExpressions(
+            $this->sqlExpressions[$nameTmp] = new ActiveRecordExpressions(
                 [
                     ActiveRecordExpressions::OPERATOR => $this->sqlParts[$nameTmp],
                     ActiveRecordExpressions::TARGET   => \rtrim(\implode(',', $args), ','),
@@ -396,7 +394,14 @@ abstract class ActiveRecord extends Arrayy
      */
     public function &__get($var)
     {
-        if (\array_key_exists($var, $this->sqlExpressions)) {
+        // INFO: a field can have the same name as a part of the query
+        if (
+            \array_key_exists($var, $this->sqlExpressions)
+            &&
+            !\array_key_exists($var, $this->array)
+            &&
+            !\array_key_exists($var, $this->dirty)
+        ) {
             return $this->sqlExpressions[$var];
         }
 
@@ -635,7 +640,7 @@ abstract class ActiveRecord extends Arrayy
 
         $fields = [];
         foreach ($this->dirty as $fieldTmp => $valueTmp) {
-            $fields['`' . $fieldTmp . '`'] = $valueTmp;
+            $fields['`' . \str_replace('`', '``', (string) $fieldTmp) . '`'] = $valueTmp;
         }
 
         /** @noinspection SqlNoDataSourceInspection */
@@ -1049,7 +1054,7 @@ abstract class ActiveRecord extends Arrayy
         string $operator_concat = 'AND',
         string $name = self::SQL_WHERE
     ): self {
-        $field = '`' . $field . '`';
+        $field = '`' . \str_replace('`', '``', $field) . '`';
         if ($value === null && $name === self::SQL_SET) {
             // "SET `field` = NULL"
             $value = 'NULL';
@@ -1861,16 +1866,16 @@ abstract class ActiveRecord extends Arrayy
         string $operator,
         string $name = self::SQL_WHERE
     ) {
-        if ($this->{$name}) {
-            $this->{$name}->target = new ActiveRecordExpressions(
+        if (isset($this->sqlExpressions[$name])) {
+            $this->sqlExpressions[$name]->target = new ActiveRecordExpressions(
                 [
-                    ActiveRecordExpressions::SOURCE   => $this->{$name}->target,
+                    ActiveRecordExpressions::SOURCE   => $this->sqlExpressions[$name]->target,
                     ActiveRecordExpressions::OPERATOR => $operator,
                     ActiveRecordExpressions::TARGET   => $expression,
                 ]
             );
         } else {
-            $this->{$name} = new ActiveRecordExpressions(
+            $this->sqlExpressions[$name] = new ActiveRecordExpressions(
                 [
                     ActiveRecordExpressions::OPERATOR => \strtoupper($name),
                     ActiveRecordExpressions::TARGET   => $expression,
@@ -1977,7 +1982,7 @@ abstract class ActiveRecord extends Arrayy
      */
     private function setSqlExpressionHelper(string $sqlPart, ActiveRecordExpressions $expressions)
     {
-        $this->{$sqlPart} = $expressions;
+        $this->sqlExpressions[$sqlPart] = $expressions;
     }
 
     /**
@@ -1987,7 +1992,7 @@ abstract class ActiveRecord extends Arrayy
      */
     private function getSqlExpressionHelper(string $sqlPart)
     {
-        return $this->{$sqlPart};
+        return $this->sqlExpressions[$sqlPart] ?? null;
     }
 
     /**
@@ -2009,7 +2014,7 @@ abstract class ActiveRecord extends Arrayy
         if (
             $sql_string_part === self::SQL_SELECT
             &&
-            $active_record->{$sql_string_part} === null
+            !isset($active_record->sqlExpressions[$sql_string_part])
         ) {
             $sql_string_part = \strtoupper($sql_string_part) . ' ' . $active_record->table . '.*';
 
@@ -2023,7 +2028,7 @@ abstract class ActiveRecord extends Arrayy
                 $sql_string_part === self::SQL_FROM
             )
             &&
-            $active_record->{$sql_string_part} === null
+            !isset($active_record->sqlExpressions[$sql_string_part])
         ) {
             $sql_string_part = \strtoupper($sql_string_part) . ' ' . $active_record->table;
 
@@ -2036,6 +2041,6 @@ abstract class ActiveRecord extends Arrayy
             return;
         }
 
-        $sql_string_part = $active_record->{$sql_string_part} !== null ? $active_record->{$sql_string_part} . ' ' : '';
+        $sql_string_part = isset($active_record->sqlExpressions[$sql_string_part]) ? $active_record->sqlExpressions[$sql_string_part] . ' ' : '';
     }
 }

@@ -702,6 +702,201 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * The value "or" must not change how the condition is concatenated.
+     *
+     * @depends testInit
+     */
+    public function testOrAsConditionValue()
+    {
+        $ids = [];
+        foreach (['or', 'OR', 'and', 'foo'] as $name) {
+            $user = new FoobarUser();
+            $user->name = $name;
+            $user->password = 'or-as-value';
+            $ids[$name] = $user->insert();
+        }
+
+        $fetchIds = static function (FoobarUser $user): array {
+            $idsTmp = [];
+            foreach ($user->orderBy('id ASC')->fetchAll() as $userTmp) {
+                $idsTmp[] = $userTmp->id;
+            }
+
+            return $idsTmp;
+        };
+        $newUser = static function () use ($ids): FoobarUser {
+            return (new FoobarUser())->eq('id', $ids['foo']);
+        };
+
+        // the first condition only matches "foo"
+        foreach (['or', 'OR', 'oR'] as $value) {
+            foreach (['equal', 'eq', 'like', 'greaterThan', 'gt', 'greaterThanOrEqual', 'ge', 'gte'] as $method) {
+                static::assertSame([], $fetchIds($newUser()->{$method}('name', $value)), $method . ': ' . $value);
+            }
+            foreach (['notEqual', 'ne', 'lessThan', 'lt', 'lessThanOrEqual', 'le', 'lte'] as $method) {
+                static::assertSame([$ids['foo']], $fetchIds($newUser()->{$method}('name', $value)), $method . ': ' . $value);
+            }
+        }
+
+        // the value itself is still found
+        static::assertSame($ids['or'], (new FoobarUser())->eq('id', $ids['or'])->eq('name', 'or')->fetch()->id);
+
+        // also inside of "wrap()"
+        static::assertSame([], $fetchIds($newUser()->wrap()->eq('password', 'or-as-value')->eq('name', 'or')->wrap('AND')));
+
+        // the operator is the third argument
+        $user = $newUser();
+        $user->__call('eq', ['name', 'and', 'or']);
+        static::assertSame([$ids['and'], $ids['foo']], $fetchIds($user));
+
+        $user = $newUser();
+        $user->__call('eq', ['name', 'or', 'AND']);
+        static::assertSame([], $fetchIds($user));
+
+        $user = $newUser();
+        $user->__call('in', ['name', ['and'], 'OR']);
+        static::assertSame([$ids['and'], $ids['foo']], $fetchIds($user));
+
+        foreach ($ids as $id) {
+            static::assertTrue((new FoobarUser())->delete($id));
+        }
+    }
+
+    /**
+     * A backtick in a field name must not end the quoted name.
+     */
+    public function testBacktickInFieldName()
+    {
+        $this->db->query(
+            'CREATE TEMPORARY TABLE field_name (
+                id INTEGER NOT NULL AUTO_INCREMENT,
+                name TEXT,
+                `na``me` TEXT,
+                PRIMARY KEY (id)
+            );'
+        );
+
+        $newRecord = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'field_name';
+
+                public $primaryKeyName = 'id';
+            };
+        };
+
+        $record = $newRecord();
+        $record->name = 'foo';
+        $record->{'na`me'} = 'bar';
+        $id = $record->insert();
+        static::assertSame(1, $id);
+
+        $record = $newRecord()->eq('na`me', 'bar')->fetch();
+        static::assertSame($id, $record->id);
+        static::assertSame('foo', $record->name);
+        static::assertSame('bar', $record->{'na`me'});
+
+        static::assertCount(1, $newRecord()->in('na`me', ['bar', 'lall'])->fetchAll());
+        static::assertCount(0, $newRecord()->isNull('na`me')->fetchAll());
+
+        $record->{'na`me'} = 'new';
+        static::assertSame(1, $record->update());
+
+        $record = $newRecord()->fetch($id);
+        static::assertSame('foo', $record->name);
+        static::assertSame('new', $record->{'na`me'});
+
+        $this->db->query('DROP TEMPORARY TABLE field_name');
+    }
+
+    /**
+     * The value of a field must not be used as a part of the query, also if the field is named like it.
+     */
+    public function testSqlPartNameAsFieldName()
+    {
+        $this->db->query(
+            'CREATE TEMPORARY TABLE sql_part_name (
+                id INTEGER NOT NULL AUTO_INCREMENT,
+                name TEXT,
+                `order` TEXT,
+                `update` TEXT,
+                PRIMARY KEY (id)
+            );'
+        );
+
+        $newRecord = static function (array $data = []) {
+            return new class($data) extends \voku\db\ActiveRecord {
+                protected $table = 'sql_part_name';
+            };
+        };
+        $sql = "UPDATE sql_part_name SET name = 'lall' -- ";
+
+        foreach (['one', 'two'] as $name) {
+            $record = $newRecord();
+            $record->name = $name;
+            $record->order = 'foo';
+            $record->update = $sql;
+            static::assertTrue(\is_int($record->insert()));
+        }
+
+        $record = $newRecord()->orderBy('id ASC')->fetch();
+        static::assertSame('one', $record->name);
+        static::assertSame('foo', $record->order);
+        static::assertSame($sql, $record->update);
+
+        // only the changed fields of this record are updated
+        $record->name = 'new';
+        $record->order = 'bar';
+        $record->update = $sql . 'new';
+        static::assertSame(1, $record->update());
+
+        $record = $newRecord()->fetch(1);
+        static::assertSame('new', $record->name);
+        static::assertSame('bar', $record->order);
+        static::assertSame($sql . 'new', $record->update);
+        static::assertSame('two', $newRecord()->fetch(2)->name);
+
+        // the same via array access and constructor
+        $record['update'] = $sql;
+        $record->name = 'array';
+        static::assertSame(1, $record->update());
+        static::assertSame('two', $newRecord()->fetch(2)->name);
+
+        $record = $newRecord(['id' => 1, 'update' => $sql]);
+        $record->name = 'constructor';
+        static::assertSame(1, $record->update());
+        static::assertSame('constructor', $newRecord()->fetch(1)->name);
+        static::assertSame('two', $newRecord()->fetch(2)->name);
+
+        // all parts of a query
+        foreach (['select', 'insert', 'update', 'set', 'delete', 'join', 'from', 'values', 'where', 'having', 'limit', 'order', 'group'] as $sqlPart) {
+            foreach (['foo', null] as $value) {
+                $record = $newRecord()->eq('name', 'two');
+                $record->{$sqlPart} = $value;
+                $records = $record->fetchAll();
+                static::assertCount(1, $records, $sqlPart);
+                static::assertSame(2, $records[0]->id, $sqlPart);
+            }
+        }
+
+        // the field comes first, also if the query has this part
+        $record = $newRecord()->eq('name', 'two');
+        foreach ([null, 'foo'] as $value) {
+            $record->where = $value;
+            static::assertSame($value, $record->where);
+            unset($record->where);
+            static::assertInstanceOf(\voku\db\ActiveRecordExpressions::class, $record->where);
+        }
+        static::assertCount(1, $record->fetchAll());
+
+        // without such a field, only this part of the query is removed
+        $record = $newRecord()->eq('name', 'two')->orderBy('id DESC')->limit(5);
+        unset($record->where);
+        static::assertSame([2, 1], \array_column($record->fetchAll()->getArray(), 'id'));
+
+        $this->db->query('DROP TEMPORARY TABLE sql_part_name');
+    }
+
+    /**
      * @depends testInit
      */
     public function testNullBoolAndDateTimeValues()
