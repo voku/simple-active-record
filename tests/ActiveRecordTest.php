@@ -820,6 +820,108 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * MySQL compares a text with an unquoted number as numbers, so 0 and false would match almost every text.
+     */
+    public function testNumbersAndBooleansAreComparedAsText()
+    {
+        $newToken = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'test_token';
+
+                public $primaryKeyName = 'token';
+            };
+        };
+        $tokens = static function (\voku\db\ActiveRecord $query): array {
+            $return = [];
+            foreach ($query->orderBy('id')->fetchAll() as $row) {
+                $return[] = (int) $row->id;
+            }
+
+            return $return;
+        };
+
+        static::assertNotFalse($this->db->query('CREATE TEMPORARY TABLE test_token (
+            token VARCHAR(40) NOT NULL PRIMARY KEY,
+            id INT NOT NULL,
+            price DECIMAL(10,2) NOT NULL,
+            size DOUBLE NOT NULL,
+            is_active BIT(1) NOT NULL
+        )'));
+
+        try {
+            static::assertNotFalse($this->db->query("INSERT INTO test_token VALUES
+                ('abc', 1, 1.50, 0.25, b'1'),
+                ('5xyz', 2, 2, -3, b'0'),
+                ('7', 3, 0, 0, b'0')
+            "));
+
+            foreach ([0, false, 5, 5.0] as $value) {
+                $message = \var_export($value, true);
+                static::assertFalse($newToken()->fetch($value), $message);
+                static::assertNull($newToken()->fetchByIdIfExists($value), $message);
+                static::assertCount(0, $newToken()->fetchByIds([$value]), $message);
+                static::assertSame([], $tokens($newToken()->eq('token', $value)), $message);
+                static::assertSame([], $tokens($newToken()->eq('token', [$value])), $message);
+                static::assertSame([], $tokens($newToken()->in('token', [$value, [$value]])), $message);
+                static::assertSame([1, 2, 3], $tokens($newToken()->ne('token', $value)), $message);
+                static::assertSame([1, 2, 3], $tokens($newToken()->notIn('token', [$value])), $message);
+                static::assertSame([3], $tokens($newToken()->eq('id', 3)->eq('token', 7)), $message);
+                static::assertSame([3], $tokens($newToken()->eq('token', $value)->__call('eq', ['id', 3, 'or'])), $message);
+            }
+
+            // "update()" and "delete()" only use the row with the same text
+            $token = $newToken();
+            $token->token = 'new';
+            $token->resetDirty();
+            $token->token = 0;
+            $token->resetDirty();
+            $token->id = 99;
+            $token->update();
+            $token->delete();
+            static::assertSame([1, 2, 3], $tokens($newToken()));
+
+            // the same text
+            static::assertSame(3, (int) $newToken()->fetch(7)->id);
+
+            // number columns
+            static::assertSame([2], $tokens($newToken()->eq('id', 2)));
+            static::assertSame([2], $tokens($newToken()->eq('id', 2.0)));
+            static::assertSame([1], $tokens($newToken()->eq('id', true)));
+            static::assertSame([1, 3], $tokens($newToken()->in('id', [1, 3])));
+            static::assertSame([2], $tokens($newToken()->notIn('id', [1, 3])));
+            static::assertSame([1], $tokens($newToken()->eq('price', 1.5)));
+            static::assertSame([2], $tokens($newToken()->eq('price', 2)));
+            static::assertSame([1], $tokens($newToken()->eq('size', 0.25)));
+            static::assertSame([2], $tokens($newToken()->eq('size', -3)));
+            static::assertSame([1], $tokens($newToken()->eq('is_active', 1)));
+            static::assertSame([1], $tokens($newToken()->eq('is_active', true)));
+            static::assertSame([2, 3], $tokens($newToken()->eq('is_active', false)));
+            static::assertSame([2, 3], $tokens($newToken()->gt('id', 1)));
+            static::assertSame([1, 2], $tokens($newToken()->between('id', [1, 2])));
+
+            // the array of the caller is not changed, also if it contains a reference
+            $ids = [1, 2];
+            foreach ($ids as &$id) {
+                ++$id;
+            }
+            static::assertSame([2, 3], $tokens($newToken()->in('id', $ids)));
+            static::assertSame([2, 3], $ids);
+            unset($id);
+
+            // new values are still numbers, e.g. "'1'" is too long for a "BIT(1)"-column
+            $token = $newToken()->fetch('5xyz');
+            $token->is_active = 1;
+            static::assertSame(1, $token->update());
+            $token = $newToken()->fetch('7');
+            $token->is_active = true;
+            static::assertSame(1, $token->update());
+            static::assertSame([1, 2, 3], $tokens($newToken()->eq('is_active', true)));
+        } finally {
+            $this->db->query('DROP TEMPORARY TABLE test_token');
+        }
+    }
+
+    /**
      * The message can end up in a log, so it must not contain the records: they know the login of the database.
      */
     public function testFoundMultipleMessageWithoutRecords()

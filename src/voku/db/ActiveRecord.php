@@ -1186,6 +1186,15 @@ abstract class ActiveRecord extends Arrayy
             // "SET `field` = NULL"
             $value = 'NULL';
         } else {
+            // not in "SET": there a number must stay a number, e.g. for a "BIT"-column
+            if (
+                $name !== self::SQL_SET
+                &&
+                \in_array(\strtoupper(\trim($operator)), ['=', '<>', '!=', '<=>', 'IN', 'NOT IN'], true)
+            ) {
+                $value = $this->numbersToText($value);
+            }
+
             $value = $this->_filterParam($value);
         }
 
@@ -1235,6 +1244,36 @@ abstract class ActiveRecord extends Arrayy
         }
 
         return $this;
+    }
+
+    /**
+     * Numbers and booleans are used as text for "=", "<>", "IN" and "NOT IN", so that they are quoted in the SQL.
+     *
+     * WARNING: MySQL compares a text with a number as numbers, so "`token` = 0" is true for every text that does not
+     *          start with a number, and "`token` = 5" is true for "5xyz". The type of a value can come from a request
+     *          (e.g. JSON). In quotes, the value is compared as text with a text column and as number with a number
+     *          column (it also uses the same index).
+     *
+     * @param mixed $value
+     *
+     * @return mixed
+     */
+    private function numbersToText($value)
+    {
+        if (\is_array($value)) {
+            return \array_map([$this, 'numbersToText'], $value);
+        }
+
+        if (\is_bool($value)) {
+            $value = (int) $value;
+        }
+
+        if (\is_int($value) || \is_float($value)) {
+            // INFO: before PHP 8 the decimal separator depends on the locale
+            return \str_replace(',', '.', (string) $value);
+        }
+
+        return $value;
     }
 
     /**

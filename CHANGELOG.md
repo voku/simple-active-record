@@ -38,6 +38,14 @@ Unreleased
   list as `fetchByIds([])`. `fetchByIds([])` kept the conditions for the next query, now they are reset as with other IDs
 - fix the message of the `FetchOneButFoundMultiple` exception: it contained the complete records, and with them the
   login of the database. If you log exceptions, check your logs. Now it only has the number of results and the query
+- fix numbers and booleans in `eq()`, `ne()`, `in()`, `notIn()`, `fetch()`, `fetchById()`, `fetchByIds()`, `update()`,
+  `delete()` and relations: they are quoted in the SQL now. Before, MySQL compared a text column with them as numbers, so
+  e.g. `eq('token', 0)` or `eq('token', false)` (possible with JSON input) matched every text that does not start with a
+  number, and `eq('token', 5)` matched `5xyz`. Number columns work as before. What is different: a date column can not be
+  compared with `0` (use `'0000-00-00'`), a `YEAR` column with `0` needs `'0000'`, an `ENUM` / `SET` column is compared
+  with its text and not with its index, a number in a `JSON` column does not match in MySQL, and `DECIMAL` numbers with
+  more than 15 digits are not exact in a list. `whereEscape()` uses the "WHERE"-array of "voku/simple-mysqli", so it needs
+  the next version of it for this fix
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)
