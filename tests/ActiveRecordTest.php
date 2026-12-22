@@ -880,6 +880,13 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
             $token->delete();
             static::assertSame([1, 2, 3], $tokens($newToken()));
 
+            // conditions before the new values: also in "simple-mysqli" 8.4, that replaces parameters in the order of the SQL
+            $token = $newToken()->fetch('7');
+            $token->eq('id', 3)->ne('price', 9)->eq('is_active', false);
+            $token->size = '1.5';
+            static::assertSame(1, $token->update());
+            static::assertSame([3], $tokens($newToken()->eq('size', 1.5)));
+
             // the same text
             static::assertSame(3, (int) $newToken()->fetch(7)->id);
 
@@ -959,8 +966,12 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
 
                 foreach ([\INF, -\INF, \NAN] as $notFinite) {
                     foreach ([$notFinite, [$notFinite]] as $value) {
-                        // a SQL error
-                        static::assertFalse($newRow()->eq('number', $value)->fetchAll());
+                        try {
+                            $newRow()->eq('number', $value);
+                            static::fail('This number can not be compared.');
+                        } catch (\voku\db\exceptions\ActiveRecordException $e) {
+                            static::assertSame('An infinite number or "NAN" can not be compared.', $e->getMessage());
+                        }
                     }
                 }
             } finally {

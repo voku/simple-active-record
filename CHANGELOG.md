@@ -43,8 +43,9 @@ Unreleased
   so e.g. `eq('token', 0)` or `eq('token', false)` (possible with JSON input) matched every text that does not start
   with a number, and `eq('token', 5)` matched `5xyz`. Number columns work as before. What is different: a date column
   can not be compared with `0` (use `'0000-00-00'`), a `YEAR` column with `0` needs `'0000'`, an `ENUM` / `SET` column
-  is compared with its text and not with its index, and a number in a `JSON` column does not match in MySQL.
-  `whereEscape()` uses the "WHERE"-array of "voku/simple-mysqli", so it needs the next version of it for this fix
+  is compared with its text and not with its index, a number in a `JSON` column does not match in MySQL, and `INF` /
+  `NAN` throw an `ActiveRecordException` instead of a SQL error. `whereEscape()` uses the "WHERE"-array of
+  "voku/simple-mysqli", so it needs the next version of it for this fix
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)
