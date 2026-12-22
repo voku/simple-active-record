@@ -289,6 +289,10 @@ This function can set the "limit" conditions.
 
 ### Active Record | WHERE conditions
 
+Numbers and booleans are quoted in the SQL for `eq()`, `ne()`, `in()` and `notIn()`, so that e.g. `eq('token', 0)` does not
+match every text (MySQL compares a text column with an unquoted number as numbers). If you use parameters in your own SQL,
+e.g. in `fetchByQuery()`, cast the value to the type of the column: `(string) $token`.
+
 #### equal()/eq()
 
 ```php

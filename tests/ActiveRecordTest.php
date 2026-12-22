@@ -820,6 +820,167 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * MySQL compares a text with an unquoted number as numbers, so 0 and false would match almost every text.
+     */
+    public function testNumbersAndBooleansAreComparedAsText()
+    {
+        $newToken = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'test_token';
+
+                public $primaryKeyName = 'token';
+            };
+        };
+        $tokens = static function (\voku\db\ActiveRecord $query): array {
+            $return = [];
+            foreach ($query->orderBy('id')->fetchAll() as $row) {
+                $return[] = (int) $row->id;
+            }
+
+            return $return;
+        };
+
+        static::assertNotFalse($this->db->query('CREATE TEMPORARY TABLE test_token (
+            token VARCHAR(40) NOT NULL PRIMARY KEY,
+            id INT NOT NULL,
+            price DECIMAL(10,2) NOT NULL,
+            size DOUBLE NOT NULL,
+            is_active BIT(1) NOT NULL
+        )'));
+
+        try {
+            static::assertNotFalse($this->db->query("INSERT INTO test_token VALUES
+                ('abc', 1, 1.50, 0.25, b'1'),
+                ('5xyz', 2, 2, -3, b'0'),
+                ('7', 3, 0, 0, b'0')
+            "));
+
+            foreach ([0, false, 5, 5.0] as $value) {
+                $message = \var_export($value, true);
+                static::assertFalse($newToken()->fetch($value), $message);
+                static::assertNull($newToken()->fetchByIdIfExists($value), $message);
+                static::assertCount(0, $newToken()->fetchByIds([$value]), $message);
+                static::assertSame([], $tokens($newToken()->eq('token', $value)), $message);
+                static::assertSame([], $tokens($newToken()->eq('token', [$value])), $message);
+                static::assertSame([], $tokens($newToken()->in('token', [$value, [$value]])), $message);
+                static::assertSame([1, 2, 3], $tokens($newToken()->ne('token', $value)), $message);
+                static::assertSame([1, 2, 3], $tokens($newToken()->notIn('token', [$value])), $message);
+                static::assertSame([3], $tokens($newToken()->eq('id', 3)->eq('token', 7)), $message);
+                static::assertSame([3], $tokens($newToken()->eq('token', $value)->__call('eq', ['id', 3, 'or'])), $message);
+            }
+
+            // "update()" and "delete()" only use the row with the same text
+            $token = $newToken();
+            $token->token = 'new';
+            $token->resetDirty();
+            $token->token = 0;
+            $token->resetDirty();
+            $token->id = 99;
+            $token->update();
+            $token->delete();
+            static::assertSame([1, 2, 3], $tokens($newToken()));
+
+            // conditions before the new values: also in "simple-mysqli" 8.4, that replaces parameters in the order of the SQL
+            $token = $newToken()->fetch('7');
+            $token->eq('id', 3)->ne('price', 9)->eq('is_active', false);
+            $token->size = '1.5';
+            static::assertSame(1, $token->update());
+            static::assertSame([3], $tokens($newToken()->eq('size', 1.5)));
+
+            // the same text
+            static::assertSame(3, (int) $newToken()->fetch(7)->id);
+
+            // number columns
+            static::assertSame([2], $tokens($newToken()->eq('id', 2)));
+            static::assertSame([2], $tokens($newToken()->eq('id', 2.0)));
+            static::assertSame([1], $tokens($newToken()->eq('id', true)));
+            static::assertSame([1, 3], $tokens($newToken()->in('id', [1, 3])));
+            static::assertSame([2], $tokens($newToken()->notIn('id', [1, 3])));
+            static::assertSame([1], $tokens($newToken()->eq('price', 1.5)));
+            static::assertSame([2], $tokens($newToken()->eq('price', 2)));
+            static::assertSame([1], $tokens($newToken()->eq('size', 0.25)));
+            static::assertSame([2], $tokens($newToken()->eq('size', -3)));
+            static::assertSame([1], $tokens($newToken()->eq('is_active', 1)));
+            static::assertSame([1], $tokens($newToken()->eq('is_active', true)));
+            static::assertSame([2, 3], $tokens($newToken()->eq('is_active', false)));
+            static::assertSame([2, 3], $tokens($newToken()->gt('id', 1)));
+            static::assertSame([1, 2], $tokens($newToken()->between('id', [1, 2])));
+
+            // the array of the caller is not changed, also if it contains a reference
+            $ids = [1, 2];
+            foreach ($ids as &$id) {
+                ++$id;
+            }
+            static::assertSame([2, 3], $tokens($newToken()->in('id', $ids)));
+            static::assertSame([2, 3], $ids);
+            unset($id);
+
+            // new values are still numbers, e.g. "'1'" is too long for a "BIT(1)"-column
+            $token = $newToken()->fetch('5xyz');
+            $token->is_active = 1;
+            static::assertSame(1, $token->update());
+            $token = $newToken()->fetch('7');
+            $token->is_active = true;
+            static::assertSame(1, $token->update());
+            static::assertSame([1, 2, 3], $tokens($newToken()->eq('is_active', true)));
+        } finally {
+            $this->db->query('DROP TEMPORARY TABLE test_token');
+        }
+    }
+
+    /**
+     * As text, these numbers would match other rows: MySQL compares them as DOUBLE or uses 0.
+     */
+    public function testLargeAndInfiniteNumbersDoNotMatchOtherRows()
+    {
+        $newRow = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'test_large';
+            };
+        };
+        $ids = static function (\voku\db\ActiveRecord $query): array {
+            $return = [];
+            foreach ($query->orderBy('id')->fetchAll() as $row) {
+                $return[] = (int) $row->id;
+            }
+
+            return $return;
+        };
+        // the same number as DOUBLE
+        $first = 9007199254740992;
+        $second = 9007199254740993;
+
+        foreach (['DECIMAL(30,0) NOT NULL', 'BIGINT NOT NULL', 'BIGINT NOT NULL, KEY (number)'] as $type) {
+            static::assertNotFalse($this->db->query('CREATE TEMPORARY TABLE test_large (id INT NOT NULL, number ' . $type . ')'));
+
+            try {
+                static::assertNotFalse($this->db->query("INSERT INTO test_large VALUES (1, {$first}), (2, {$second}), (3, 5), (4, -{$first}), (5, -{$second}), (6, 0)"));
+
+                static::assertSame([1], $ids($newRow()->eq('number', $first)), $type);
+                static::assertSame([2, 3, 4, 5, 6], $ids($newRow()->ne('number', $first)), $type);
+                static::assertSame([1, 3], $ids($newRow()->in('number', [$first, 5])), $type);
+                static::assertSame([1, 3], $ids($newRow()->in('number', [[$first], 5])), $type);
+                static::assertSame([1], $ids($newRow()->in('number', [$first, null])), $type);
+                static::assertSame([4], $ids($newRow()->in('number', [-$first, 7])), $type);
+                static::assertSame([2, 4, 5, 6], $ids($newRow()->notIn('number', [$first, 5])), $type);
+
+                foreach ([\INF, -\INF, \NAN] as $notFinite) {
+                    foreach ([$notFinite, [$notFinite]] as $value) {
+                        try {
+                            $newRow()->eq('number', $value);
+                            static::fail('This number can not be compared.');
+                        } catch (\voku\db\exceptions\ActiveRecordException $e) {
+                            static::assertSame('An infinite number or "NAN" can not be compared.', $e->getMessage());
+                        }
+                    }
+                }
+            } finally {
+                $this->db->query('DROP TEMPORARY TABLE test_large');
+            }
+        }
+    }
+
+    /**
      * The message can end up in a log, so it must not contain the records: they know the login of the database.
      */
     public function testFoundMultipleMessageWithoutRecords()

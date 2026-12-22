@@ -1186,7 +1186,21 @@ abstract class ActiveRecord extends Arrayy
             // "SET `field` = NULL"
             $value = 'NULL';
         } else {
-            $value = $this->_filterParam($value);
+            // not in "SET": there a number must stay a number, e.g. for a "BIT"-column
+            $isNumber = false;
+            if (
+                $name !== self::SQL_SET
+                &&
+                \in_array(\strtoupper(\trim($operator)), ['=', '<>', '!=', '<=>', 'IN', 'NOT IN'], true)
+            ) {
+                $text = $this->numbersToText($value, false);
+                $isNumber = \is_string($text) && !\is_string($value);
+                $value = $text;
+            }
+
+            // WARNING: a number is not a parameter: "voku/simple-mysqli" 8.4 replaces the parameters in the order in which
+            //          they were added, but in "update()" the conditions are added first and "SET" is first in the SQL
+            $value = $isNumber ? "'" . $value . "'" : $this->_filterParam($value);
         }
 
         if (\is_array($value)) {
@@ -1235,6 +1249,55 @@ abstract class ActiveRecord extends Arrayy
         }
 
         return $this;
+    }
+
+    /**
+     * Numbers and booleans are used as text for "=", "<>", "IN" and "NOT IN", so that they are quoted in the SQL.
+     *
+     * WARNING: MySQL compares a text with a number as numbers, so "`token` = 0" is true for every text that does not
+     *          start with a number, and "`token` = 5" is true for "5xyz". The type of a value can come from a request
+     *          (e.g. JSON). In quotes, the value is compared as text with a text column and as number with a number
+     *          column (it also uses the same index).
+     *
+     * @param mixed $value
+     * @param bool  $isInList
+     *
+     * @throws ActiveRecordException if the value is infinite or "NAN"
+     *
+     * @return mixed
+     */
+    private function numbersToText($value, bool $isInList)
+    {
+        if (\is_array($value)) {
+            $values = [];
+            foreach ($value as $key => $val) {
+                $values[$key] = $this->numbersToText($val, true);
+            }
+
+            return $values;
+        }
+
+        if (\is_bool($value)) {
+            $value = (int) $value;
+        }
+
+        // as text it would be 0 for a number column
+        if (\is_float($value) && !\is_finite($value)) {
+            throw new ActiveRecordException('An infinite number or "NAN" can not be compared.');
+        }
+
+        // in a list, MySQL can compare text as "DOUBLE" with a number column (e.g. "DECIMAL"), so that a number from 2^53 would
+        // also match its neighbours
+        if ($isInList && \is_int($value) && \abs($value) >= 2 ** 53) {
+            return $value;
+        }
+
+        if (\is_int($value) || \is_float($value)) {
+            // INFO: before PHP 8 the decimal separator depends on the locale
+            return \str_replace(',', '.', (string) $value);
+        }
+
+        return $value;
     }
 
     /**
