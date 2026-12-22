@@ -1,8 +1,11 @@
 Changelog
 =========
 
-Unreleased
+1.9.0 (2026-12-22)
 ------------------
+This release fixes several security issues, please update. Some of the fixes change the behavior. They are in a minor
+version, so that you get them with a normal update.
+
 - fix conditions with the value `or`: `eq('name', 'or')`, `ne()`, `like()`, `gt()`, ... read the value also as the
   operator, so the condition was added with `OR` instead of `AND` (`... WHERE id = 1 OR name = 'or'`).
   Only the third argument is the operator now (`__call('eq', ['name', 'foo', 'or'])`)
@@ -45,7 +48,7 @@ Unreleased
   can not be compared with `0` (use `'0000-00-00'`), a `YEAR` column with `0` needs `'0000'`, an `ENUM` / `SET` column
   is compared with its text and not with its index, a number in a `JSON` column does not match in MySQL, and `INF` /
   `NAN` throw an `ActiveRecordException` instead of a SQL error. `whereEscape()` uses the "WHERE"-array of
-  "voku/simple-mysqli", so it needs the next version of it for this fix
+  "voku/simple-mysqli", so it needs version 8.5.0 of it for this fix
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)
