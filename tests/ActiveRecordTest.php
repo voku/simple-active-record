@@ -763,6 +763,81 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * An empty ID, e.g. from a form, is not the same as no ID.
+     */
+    public function testEmptyIdIsNotTheFirstRecord()
+    {
+        $id = (new FoobarUser())->fetch()->id;
+        static::assertSame($id, (new FoobarUser())->fetch(null)->id);
+
+        foreach (['', '0', 0, 0.0, false] as $emptyId) {
+            static::assertFalse((new FoobarUser())->fetch($emptyId));
+            static::assertNull((new FoobarUser())->fetchByIdIfExists($emptyId));
+
+            try {
+                (new FoobarUser())->fetchById($emptyId);
+                static::fail('A record was found for the ID: ' . \var_export($emptyId, true));
+            } catch (\voku\db\exceptions\FetchingException $e) {
+                static::assertSame("No row with primary key '{$emptyId}' in table 'user'.", $e->getMessage());
+            }
+        }
+
+        // "convertIdIntoHashId()" does not create a hash for the ID 0, but it can be decoded
+        $user = new class() extends \voku\db\ActiveRecord {
+            public $table = 'user';
+
+            public function getHashIdOfZero(): string
+            {
+                return $this->prepareHashids()->encode(0);
+            }
+        };
+        static::assertNull($user->fetchByHashIdIfExists($user->getHashIdOfZero()));
+    }
+
+    /**
+     * An empty list of IDs is not the same as no list.
+     */
+    public function testEmptyIdListIsNotAllRecords()
+    {
+        $id = (new FoobarUser())->fetch()->id;
+        $count = \count((new FoobarUser())->fetchAll());
+        static::assertGreaterThan(1, $count);
+
+        foreach (['fetchAll', 'yieldAll', 'fetchByIds', 'fetchByIdsPrimaryKeyAsArrayIndex'] as $method) {
+            $user = new FoobarUser();
+            $user->eq('id', $id);
+
+            $users = $user->{$method}([]);
+            static::assertInstanceOf(\voku\db\CollectionActiveRecord::class, $users, $method);
+            static::assertCount(0, $users, $method);
+
+            // the conditions are gone, as with other IDs
+            static::assertCount($count, $user->fetchAll(), $method);
+        }
+
+        static::assertCount($count, (new FoobarUser())->fetchAll(null));
+        static::assertCount($count, (new FoobarUser())->yieldAll());
+    }
+
+    /**
+     * The message can end up in a log, so it must not contain the records: they know the login of the database.
+     */
+    public function testFoundMultipleMessageWithoutRecords()
+    {
+        $count = \count((new FoobarUser())->fetchAll());
+
+        try {
+            (new FoobarUser())->fetchOneByQuery('SELECT * FROM user');
+            static::fail('There is more than one record.');
+        } catch (\voku\db\exceptions\FetchOneButFoundMultiple $e) {
+            static::assertSame(
+                'Found ' . $count . ' results, but expected only one. | Query: SELECT * FROM user',
+                $e->getMessage()
+            );
+        }
+    }
+
+    /**
      * A backtick in a field name must not end the quoted name.
      */
     public function testBacktickInFieldName()

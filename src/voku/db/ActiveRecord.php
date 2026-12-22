@@ -542,7 +542,7 @@ abstract class ActiveRecord extends Arrayy
      */
     public function fetch($id = null)
     {
-        if ($id) {
+        if ($id !== null) {
             $this->reset()->eq($this->primaryKeyName, $id);
         }
 
@@ -620,8 +620,14 @@ abstract class ActiveRecord extends Arrayy
      */
     public function yieldAll(array $ids = null)
     {
-        if ($ids) {
-            $this->reset()->in($this->primaryKeyName, $ids);
+        if ($ids !== null) {
+            $this->reset();
+
+            if ($ids === []) {
+                return new CollectionActiveRecord();
+            }
+
+            $this->in($this->primaryKeyName, $ids);
         }
 
         return $this->query(
@@ -656,8 +662,14 @@ abstract class ActiveRecord extends Arrayy
      */
     public function fetchAll(array $ids = null)
     {
-        if ($ids) {
-            $this->reset()->in($this->primaryKeyName, $ids);
+        if ($ids !== null) {
+            $this->reset();
+
+            if ($ids === []) {
+                return new CollectionActiveRecord();
+            }
+
+            $this->in($this->primaryKeyName, $ids);
         }
 
         return $this->query(
@@ -961,10 +973,6 @@ abstract class ActiveRecord extends Arrayy
      */
     public function fetchByIds(array $ids)
     {
-        if (empty($ids)) {
-            return new CollectionActiveRecord();
-        }
-
         return $this->fetchAll($ids);
     }
 
@@ -1050,7 +1058,8 @@ abstract class ActiveRecord extends Arrayy
         }
 
         if ($count > 1) {
-            throw new FetchOneButFoundMultiple('Found this results: ' . \print_r($list, true) . ' | Query: ' . $query);
+            // INFO: do not add the records to the message, they contain the database connection (with the password)
+            throw new FetchOneButFoundMultiple('Found ' . $count . ' results, but expected only one. | Query: ' . $query);
         }
 
         if (isset($list[0])) {

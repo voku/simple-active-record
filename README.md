@@ -137,6 +137,7 @@ If insert was successful, it will return the new id, otherwise it will return fa
 #### fetch(integer  $id = null) : bool|\ActiveRecord
 This function can fetch one record and assign in to current object.
 If you call this function with the $id parameter, it will fetch records by using the current primary-key-name.
+Without an ID (or with `null`) you get the first record, but an empty ID (e.g. `''` or `0`) is used like any other ID.
 
 ```php
   $user = new User();
@@ -170,6 +171,7 @@ If you call this function with the $id parameter, it will fetch records by using
 
 #### fetchAll() : $this[]
 This function can fetch all records in the database and will return an array of ActiveRecord objects.
+If you use an empty list of IDs (`[]`), the result is also empty.
 
 ```php
   $user = new User();

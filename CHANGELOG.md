@@ -31,6 +31,13 @@ Unreleased
   A column is only the value of a field now. Public properties and setters of your model (`setFirstName($value)` for the
   column `first_name`) are still used, but no longer a method that has the same name as the column. If your model has
   `@property` types, but none for such a column, you can read the value, but it is not written into the database
+- fix `fetch()`, `fetchById()`, `fetchByIdIfExists()`, `fetchByHashId()` and `fetchByHashIdIfExists()` with an empty ID
+  (`''`, `'0'`, `0`, `false`): they returned the first record of the table. Now it is an ID like any other, so there is
+  usually no record. `fetch()` and `fetch(null)` still return the first record
+- fix `fetchAll([])`, `yieldAll([])` and `fetchByIdsPrimaryKeyAsArrayIndex([])`: they returned all records, now an empty
+  list as `fetchByIds([])`. `fetchByIds([])` kept the conditions for the next query, now they are reset as with other IDs
+- fix the message of the `FetchOneButFoundMultiple` exception: it contained the complete records, and with them the
+  login of the database. If you log exceptions, check your logs. Now it only has the number of results and the query
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)
