@@ -49,6 +49,9 @@ version, so that you get them with a normal update.
   is compared with its text and not with its index, a number in a `JSON` column does not match in MySQL, and `INF` /
   `NAN` throw an `ActiveRecordException` instead of a SQL error. `whereEscape()` uses the "WHERE"-array of
   "voku/simple-mysqli", so it needs version 8.5.0 of it for this fix
+- fix the usage with "voku/arrayy" >= 7.11: reading or setting a column of a model without `@property` in its phpdoc
+  ended in the `TypeError` "The key ... does not exist as a property definition", because "voku/arrayy" also uses the
+  PHP properties of the classes (e.g. `$table`) as definition of the columns
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)
