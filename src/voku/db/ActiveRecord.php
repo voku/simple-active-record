@@ -354,6 +354,19 @@ abstract class ActiveRecord extends Arrayy
     }
 
     /**
+     * Only "@property" in the phpdoc of a model defines columns: the PHP properties of the classes (e.g. "$table") are
+     * no columns.
+     *
+     * INFO: "voku/arrayy" calls this method since version 7.11.0
+     *
+     * @return array
+     */
+    protected function getPropertiesFromNativeDefinitions(): array
+    {
+        return [];
+    }
+
+    /**
      * Set the value of a field, so that "insert()" and "update()" write it into the database: same as "$record->field = $value".
      *
      * INFO: a default value from "init()" is not dirty, otherwise it would replace the value that is fetched later.
