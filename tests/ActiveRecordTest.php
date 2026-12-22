@@ -763,6 +763,24 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * The message can end up in a log, so it must not contain the records: they know the login of the database.
+     */
+    public function testFoundMultipleMessageWithoutRecords()
+    {
+        $count = \count((new FoobarUser())->fetchAll());
+
+        try {
+            (new FoobarUser())->fetchOneByQuery('SELECT * FROM user');
+            static::fail('There is more than one record.');
+        } catch (\voku\db\exceptions\FetchOneButFoundMultiple $e) {
+            static::assertSame(
+                'Found ' . $count . ' results, but expected only one. | Query: SELECT * FROM user',
+                $e->getMessage()
+            );
+        }
+    }
+
+    /**
      * A backtick in a field name must not end the quoted name.
      */
     public function testBacktickInFieldName()

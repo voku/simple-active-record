@@ -31,6 +31,8 @@ Unreleased
   A column is only the value of a field now. Public properties and setters of your model (`setFirstName($value)` for the
   column `first_name`) are still used, but no longer a method that has the same name as the column. If your model has
   `@property` types, but none for such a column, you can read the value, but it is not written into the database
+- fix the message of the `FetchOneButFoundMultiple` exception: it contained the complete records, and with them the
+  login of the database. If you log exceptions, check your logs. Now it only has the number of results and the query
 - README: how to use form data, and `$table` should not be `public`
 
 1.8.2 (2026-12-18)

@@ -1050,7 +1050,8 @@ abstract class ActiveRecord extends Arrayy
         }
 
         if ($count > 1) {
-            throw new FetchOneButFoundMultiple('Found this results: ' . \print_r($list, true) . ' | Query: ' . $query);
+            // INFO: do not add the records to the message, they contain the database connection (with the password)
+            throw new FetchOneButFoundMultiple('Found ' . $count . ' results, but expected only one. | Query: ' . $query);
         }
 
         if (isset($list[0])) {
