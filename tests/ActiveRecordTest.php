@@ -922,6 +922,54 @@ final class ActiveRecordTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * As text, these numbers would match other rows: MySQL compares them as DOUBLE or uses 0.
+     */
+    public function testLargeAndInfiniteNumbersDoNotMatchOtherRows()
+    {
+        $newRow = static function () {
+            return new class() extends \voku\db\ActiveRecord {
+                public $table = 'test_large';
+            };
+        };
+        $ids = static function (\voku\db\ActiveRecord $query): array {
+            $return = [];
+            foreach ($query->orderBy('id')->fetchAll() as $row) {
+                $return[] = (int) $row->id;
+            }
+
+            return $return;
+        };
+        // the same number as DOUBLE
+        $first = 9007199254740992;
+        $second = 9007199254740993;
+
+        foreach (['DECIMAL(30,0) NOT NULL', 'BIGINT NOT NULL', 'BIGINT NOT NULL, KEY (number)'] as $type) {
+            static::assertNotFalse($this->db->query('CREATE TEMPORARY TABLE test_large (id INT NOT NULL, number ' . $type . ')'));
+
+            try {
+                static::assertNotFalse($this->db->query("INSERT INTO test_large VALUES (1, {$first}), (2, {$second}), (3, 5), (4, -{$first}), (5, -{$second}), (6, 0)"));
+
+                static::assertSame([1], $ids($newRow()->eq('number', $first)), $type);
+                static::assertSame([2, 3, 4, 5, 6], $ids($newRow()->ne('number', $first)), $type);
+                static::assertSame([1, 3], $ids($newRow()->in('number', [$first, 5])), $type);
+                static::assertSame([1, 3], $ids($newRow()->in('number', [[$first], 5])), $type);
+                static::assertSame([1], $ids($newRow()->in('number', [$first, null])), $type);
+                static::assertSame([4], $ids($newRow()->in('number', [-$first, 7])), $type);
+                static::assertSame([2, 4, 5, 6], $ids($newRow()->notIn('number', [$first, 5])), $type);
+
+                foreach ([\INF, -\INF, \NAN] as $notFinite) {
+                    foreach ([$notFinite, [$notFinite]] as $value) {
+                        // a SQL error
+                        static::assertFalse($newRow()->eq('number', $value)->fetchAll());
+                    }
+                }
+            } finally {
+                $this->db->query('DROP TEMPORARY TABLE test_large');
+            }
+        }
+    }
+
+    /**
      * The message can end up in a log, so it must not contain the records: they know the login of the database.
      */
     public function testFoundMultipleMessageWithoutRecords()

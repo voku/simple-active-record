@@ -1192,7 +1192,7 @@ abstract class ActiveRecord extends Arrayy
                 &&
                 \in_array(\strtoupper(\trim($operator)), ['=', '<>', '!=', '<=>', 'IN', 'NOT IN'], true)
             ) {
-                $value = $this->numbersToText($value);
+                $value = $this->numbersToText($value, false);
             }
 
             $value = $this->_filterParam($value);
@@ -1255,17 +1255,35 @@ abstract class ActiveRecord extends Arrayy
      *          column (it also uses the same index).
      *
      * @param mixed $value
+     * @param bool  $isInList
      *
      * @return mixed
      */
-    private function numbersToText($value)
+    private function numbersToText($value, bool $isInList)
     {
         if (\is_array($value)) {
-            return \array_map([$this, 'numbersToText'], $value);
+            $values = [];
+            foreach ($value as $key => $val) {
+                $values[$key] = $this->numbersToText($val, true);
+            }
+
+            return $values;
         }
 
         if (\is_bool($value)) {
             $value = (int) $value;
+        }
+
+        // these numbers stay numbers:
+        // - "'INF'" and "'NAN'" would be 0 for a number column, without the quotes they are a SQL error
+        // - in a list, MySQL can compare text as "DOUBLE" with a number column (e.g. "DECIMAL"), so that a number from 2^53
+        //   would also match its neighbours
+        if (
+            (\is_float($value) && !\is_finite($value))
+            ||
+            ($isInList && \is_int($value) && \abs($value) >= 2 ** 53)
+        ) {
+            return $value;
         }
 
         if (\is_int($value) || \is_float($value)) {
