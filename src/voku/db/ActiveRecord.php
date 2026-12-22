@@ -542,7 +542,7 @@ abstract class ActiveRecord extends Arrayy
      */
     public function fetch($id = null)
     {
-        if ($id) {
+        if ($id !== null) {
             $this->reset()->eq($this->primaryKeyName, $id);
         }
 
@@ -620,8 +620,14 @@ abstract class ActiveRecord extends Arrayy
      */
     public function yieldAll(array $ids = null)
     {
-        if ($ids) {
-            $this->reset()->in($this->primaryKeyName, $ids);
+        if ($ids !== null) {
+            $this->reset();
+
+            if ($ids === []) {
+                return new CollectionActiveRecord();
+            }
+
+            $this->in($this->primaryKeyName, $ids);
         }
 
         return $this->query(
@@ -656,8 +662,14 @@ abstract class ActiveRecord extends Arrayy
      */
     public function fetchAll(array $ids = null)
     {
-        if ($ids) {
-            $this->reset()->in($this->primaryKeyName, $ids);
+        if ($ids !== null) {
+            $this->reset();
+
+            if ($ids === []) {
+                return new CollectionActiveRecord();
+            }
+
+            $this->in($this->primaryKeyName, $ids);
         }
 
         return $this->query(
@@ -961,10 +973,6 @@ abstract class ActiveRecord extends Arrayy
      */
     public function fetchByIds(array $ids)
     {
-        if (empty($ids)) {
-            return new CollectionActiveRecord();
-        }
-
         return $this->fetchAll($ids);
     }
 
